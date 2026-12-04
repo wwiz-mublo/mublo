@@ -9,7 +9,6 @@ use Mublo\Core\Response\RedirectResponse;
 use Mublo\Core\Response\ViewResponse;
 use Mublo\Core\Session\SessionInterface;
 use Mublo\Helper\Form\FormHelper;
-use Mublo\Core\UploadConfig;
 use Mublo\Infrastructure\Storage\FileUploader;
 use Mublo\Infrastructure\Storage\UploadedFile;
 use Mublo\Contract\Auth\AuthContextInterface;
@@ -263,6 +262,7 @@ class ReviewController
         return ViewResponse::absoluteView($this->shopConfigService->frontView($domainId, 'Review/Form'))
             ->withData([
                 'orderDetailId' => $orderDetailId,
+                'imageMaxSizeMb' => $this->shopConfigService->getImageMaxSizeMb($domainId),
             ]);
     }
 
@@ -308,7 +308,7 @@ class ReviewController
             $uploadResult = $this->fileUploader->upload($file, $domainId, [
                 'subdirectory'       => 'shop/review',
                 'allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp', 'gif'],
-                'max_size'           => UploadConfig::shopImageMaxBytes(),
+                'max_size'           => $this->shopConfigService->getImageMaxBytes($domainId),
             ]);
 
             if ($uploadResult->isSuccess()) {

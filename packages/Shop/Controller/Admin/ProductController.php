@@ -5,7 +5,6 @@ namespace Mublo\Packages\Shop\Controller\Admin;
 use Mublo\Core\Response\ViewResponse;
 use Mublo\Core\Response\JsonResponse;
 use Mublo\Core\Context\Context;
-use Mublo\Core\UploadConfig;
 use Mublo\Infrastructure\Storage\FileUploader;
 use Mublo\Infrastructure\Storage\UploadedFile;
 use Mublo\Packages\Shop\Service\ProductService;
@@ -159,6 +158,7 @@ class ProductController
                 'rewardTypeOptions' => RewardType::productOptions(),
                 'optionModeOptions' => OptionMode::options(),
                 'memberLevels' => $memberLevels,
+                'imageMaxSizeMb' => $this->shopConfigService->getImageMaxSizeMb($domainId),
             ]);
     }
 
@@ -223,6 +223,7 @@ class ProductController
                 'rewardTypeOptions' => RewardType::productOptions(),
                 'optionModeOptions' => OptionMode::options(),
                 'memberLevels' => $memberLevels,
+                'imageMaxSizeMb' => $this->shopConfigService->getImageMaxSizeMb($domainId),
             ]);
     }
 
@@ -514,7 +515,7 @@ class ProductController
                     'subdirectory' => $storagePath,
                     'include_date' => false,
                     'allowed_extensions' => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
-                    'max_size' => UploadConfig::shopImageMaxBytes(),
+                    'max_size' => $this->shopConfigService->getImageMaxBytes($domainId),
                 ]);
 
                 if ($uploadResult->isSuccess()) {

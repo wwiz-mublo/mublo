@@ -8,10 +8,10 @@ use Mublo\Core\Response\JsonResponse;
 use Mublo\Core\Context\Context;
 use Mublo\Helper\Form\FormHelper;
 use Mublo\Infrastructure\Storage\UploadedFile;
-use Mublo\Core\UploadConfig;
 use Mublo\Infrastructure\Storage\FileUploader;
 use Mublo\Packages\Shop\Service\ExhibitionService;
 use Mublo\Packages\Shop\Service\ProductService;
+use Mublo\Packages\Shop\Service\ShopConfigService;
 use Mublo\Packages\Shop\Helper\ExhibitionUrl;
 use Mublo\Contract\Menu\MenuManagementInterface;
 use Mublo\Contract\Site\SiteProvisioningInterface;
@@ -26,14 +26,17 @@ class ExhibitionController
     private FileUploader $fileUploader;
     private SiteProvisioningInterface $menuProvisioning;
     private MenuManagementInterface $menuManagement;
+    private ShopConfigService $shopConfigService;
 
     public function __construct(
         ExhibitionService $exhibitionService,
         ProductService $productService,
         FileUploader $fileUploader,
         SiteProvisioningInterface $menuProvisioning,
-        MenuManagementInterface $menuManagement
+        MenuManagementInterface $menuManagement,
+        ShopConfigService $shopConfigService
     ) {
+        $this->shopConfigService  = $shopConfigService;
         $this->exhibitionService  = $exhibitionService;
         $this->productService     = $productService;
         $this->fileUploader       = $fileUploader;
@@ -140,7 +143,7 @@ class ExhibitionController
             'subdirectory'       => 'shop/exhibition',
             'include_date'       => false,
             'allowed_extensions' => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
-            'max_size'           => UploadConfig::shopImageMaxBytes(),
+            'max_size'           => $this->shopConfigService->getImageMaxBytes($domainId),
         ]);
 
         if (!$result->isSuccess()) {

@@ -17,6 +17,13 @@ class ShopConfigService
 {
     private ShopConfigRepository $configRepository;
 
+    /** 이미지 한 장 최대 크기 기본값(MB) — 휴대폰 사진(3~12MB) 대부분을 받는 값 */
+    public const DEFAULT_IMAGE_MAX_SIZE_MB = 10;
+
+    /** 관리자가 정할 수 있는 이미지 한 장 최대 크기 범위(MB) */
+    public const MIN_IMAGE_MAX_SIZE_MB = 1;
+    public const MAX_IMAGE_MAX_SIZE_MB = 100;
+
     /**
      * DB shop_config 컬럼 기본값
      */
@@ -89,6 +96,9 @@ class ShopConfigService
         // 구매후기
         'review_require_approval' => 0, // 1 이면 프론트 후기를 승인 대기(비공개)로 저장한다
 
+        // 이미지 업로드 (상품·분류 안내·기획전·구매후기)
+        'image_max_size_mb' => self::DEFAULT_IMAGE_MAX_SIZE_MB,
+
         // 프론트 스킨
         'skin_config' => '', // JSON 맵 {"product":"basic",...} — 기능별 프론트 스킨
     ];
@@ -112,6 +122,7 @@ class ShopConfigService
         'show_all_products_tab',
         'orderer_email_required',
         'review_require_approval',
+        'image_max_size_mb',
         'skin_config',
     ];
 
@@ -142,6 +153,24 @@ class ShopConfigService
         $merged['order_states'] = $this->resolveOrderStates($merged['order_states'] ?? '');
 
         return Result::success('설정을 조회했습니다.', ['config' => $merged]);
+    }
+
+    /**
+     * 쇼핑몰 이미지(상품·분류 안내·기획전·구매후기) 한 장 최대 크기(MB)
+     */
+    public function getImageMaxSizeMb(int $domainId): int
+    {
+        $config = $this->getConfig($domainId)->get('config', []);
+
+        return $this->clampImageMaxSizeMb($config['image_max_size_mb'] ?? self::DEFAULT_IMAGE_MAX_SIZE_MB);
+    }
+
+    /**
+     * 쇼핑몰 이미지 한 장 최대 크기(bytes) — FileUploader 의 max_size 로 쓴다
+     */
+    public function getImageMaxBytes(int $domainId): int
+    {
+        return $this->getImageMaxSizeMb($domainId) * 1024 * 1024;
     }
 
     /**
@@ -708,6 +737,10 @@ class ShopConfigService
                 'point_unit', 'point_min', 'point_max', 'reward_review', 'price_display_level'
                     => (int)$value,
 
+                // 이미지 최대 크기 (MB, 허용 범위로 맞춤)
+                'image_max_size_mb'
+                    => $this->clampImageMaxSizeMb($value),
+
                 // 불리언 (TINYINT)
                 'use_guest_cart', 'use_point_payment', 'use_coupon',
                 'show_all_products_tab', 'orderer_email_required', 'review_require_approval'
@@ -741,6 +774,13 @@ class ShopConfigService
         }
 
         return $sanitized;
+    }
+
+    private function clampImageMaxSizeMb(mixed $value): int
+    {
+        $mb = is_numeric($value) ? (int) $value : self::DEFAULT_IMAGE_MAX_SIZE_MB;
+
+        return max(self::MIN_IMAGE_MAX_SIZE_MB, min(self::MAX_IMAGE_MAX_SIZE_MB, $mb));
     }
 
     /**
