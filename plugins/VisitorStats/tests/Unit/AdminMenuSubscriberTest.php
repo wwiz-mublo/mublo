@@ -16,7 +16,7 @@ final class AdminMenuSubscriberTest extends TestCase
 
         $items = $event->getGroup('plugin');
         self::assertCount(1, $items);
-        self::assertSame('방문통계', $items[0]['label']);
+        self::assertSame('방문자 통계', $items[0]['label']);
         self::assertSame('/admin/visitor-stats/dashboard', $items[0]['url']);
         self::assertSame('P_VisitorStats_001', $items[0]['code']);
         self::assertSame([], $items[0]['submenu']);
