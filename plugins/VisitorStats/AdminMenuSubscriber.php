@@ -22,7 +22,7 @@ class AdminMenuSubscriber implements EventSubscriberInterface
         $event->setSource('plugin', self::PLUGIN_NAME);
 
         $event->addMenu('plugin', [
-            'label' => '방문통계',
+            'label' => '방문자 통계',
             'url' => '/admin/visitor-stats/dashboard',
             'icon' => 'bi-bar-chart-line',
             'code' => '001',
