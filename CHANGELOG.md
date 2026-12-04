@@ -7,6 +7,7 @@
 ## [Unreleased]
 
 ### Added
+- Core: 관리자 기본설정 SEO 탭에 Google AdSense 게시자 ID(`pub-` + 숫자 16자리)를 입력할 수 있습니다. 사이트는 `/ads.txt`를 항상 제공하며, 게시자 ID를 등록하면 Google 표준 `DIRECT` 레코드를 출력하고 등록 전에는 주석 한 줄만 냅니다. 형식이 틀린 ID는 저장하지 않습니다
 - Core: 회원의 공개 표시 정보를 일괄 조회하는 `Contract\Member\MemberPublicAppearanceQueryInterface`·`MemberPublicAppearance`를 추가했습니다. 내부 회원 ID나 추가필드 저장 구조 없이 공개 식별자·아바타 URL·최고관리자 여부를 도메인 단위로 돌려줍니다
 - Board: 게시판 목록·공지·상세·댓글 항목에 `author_avatar_url`(공개 아바타 URL, 없으면 빈 문자열)·`author_is_super`(최고관리자 표시)를 제공하고, 목록 항목에도 `author_public_id`를 채웁니다. 커스텀 스킨은 선택적으로 출력할 수 있습니다(SKIN-GUIDE 참고)
 - Core: 운영 진단용 `Server-Timing` 응답 헤더(boot·context·extensions·dispatch·app·php)를 추가했습니다. `.env`의 `SERVER_TIMING_ENABLED=true`일 때만 보냅니다(기본 꺼짐)
