@@ -18,6 +18,17 @@
                        value="<?= htmlspecialchars($config['title'] ?? '') ?>" placeholder="쇼핑몰 이름">
             </div>
             <div class="col-12 col-sm-6 col-md-4">
+                <label for="image_max_size_mb" class="form-label">이미지 최대 크기</label>
+                <div class="input-group">
+                    <input type="number" name="formData[image_max_size_mb]" id="image_max_size_mb" class="form-control"
+                           value="<?= (int)($config['image_max_size_mb'] ?? \Mublo\Packages\Shop\Service\ShopConfigService::DEFAULT_IMAGE_MAX_SIZE_MB) ?>"
+                           min="<?= \Mublo\Packages\Shop\Service\ShopConfigService::MIN_IMAGE_MAX_SIZE_MB ?>"
+                           max="<?= \Mublo\Packages\Shop\Service\ShopConfigService::MAX_IMAGE_MAX_SIZE_MB ?>">
+                    <span class="input-group-text">MB</span>
+                </div>
+                <div class="form-text">상품·분류 안내·기획전·구매후기 이미지 한 장의 최대 크기입니다. 서버(php.ini)의 업로드 한도가 더 작으면 그쪽이 먼저 막습니다.</div>
+            </div>
+            <div class="col-12 col-sm-6 col-md-4">
                 <label for="default_shipping_template" class="form-label">기본 배송 템플릿 <span class="text-danger">*</span></label>
                 <select name="formData[default_shipping_template_id]" id="default_shipping_template" class="form-select" required>
                     <option value=""></option>

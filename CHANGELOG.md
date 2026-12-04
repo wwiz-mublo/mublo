@@ -31,6 +31,7 @@
 - AiSiteEditor 플러그인: 앱이 만든 사이트 변경 계획을 검증·미리보기·적용·복원합니다. 활성화하면 플러그인 마이그레이션이 실행됩니다
 
 ### Changed
+- Shop: 상품·분류 안내·기획전·구매후기 이미지 한 장의 최대 크기를 5MB 고정에서 쇼핑몰 설정 > 기본 설정의 **이미지 최대 크기**(1~100MB, 기본 10MB)로 정하게 했습니다. 업로드 검사, 상품 등록 화면의 브라우저 쪽 검사, 화면 안내 문구가 이 값을 따릅니다. 서버(php.ini)의 `upload_max_filesize`·`post_max_size`가 더 작으면 그쪽이 먼저 막습니다. **Shop 마이그레이션 `045_shop_image_max_size.sql`을 실행해야 값을 저장할 수 있습니다.** 실행 전에는 10MB가 적용됩니다. 커스텀 프론트 스킨의 후기 작성·주문 상세 화면은 `$imageMaxSizeMb`로 한도를 표시할 수 있습니다
 - Core: Redis 연결 대기 시간을 2초에서 0.2초로 줄였습니다(`.env`의 `REDIS_CONNECT_TIMEOUT`으로 조정). 한 요청에서 연결에 실패하면 같은 요청 안에서는 다시 연결을 시도하지 않습니다
 - Core: 도메인과 무관한 `/serve/` 정적 자산(프레임·뷰·블록 스킨)은 도메인 조회·세션·CSRF 없이 응답합니다. 패키지·플러그인 자산(`/serve/package/`·`/serve/plugin/`)은 이전처럼 도메인의 활성화 여부를 확인합니다. 도메인 해석·회원 조회 구독자·대시보드 위젯은 DB 연결을 실제로 쓸 때 엽니다. 확장 manifest 탐색은 요청마다 한 번만 합니다
 - Core: 안정 계약 메서드 끝에 선택 인자 `?SiteMutationContext $mutationContext = null`을 추가했습니다. 바깥 트랜잭션과 같은 revision으로 기록하려는 호출자가 넘깁니다 — `SiteProvisioningInterface`(`createMenuItem`·`placeMenuItem`·`ensureMenuItem`·`ensureMenuPlacement`·`ensurePageMenuPlacement`·`setPackageFrameOverride`·`updateCompanyConfig`·`updateSiteConfig`·`updateThemeConfig`·`updateSeoConfig`·`applyScreen`), `BlockKitGatewayInterface`(`applyPage`·`applyPosition`), `MenuManagementInterface`(`updateMenu`·`removeMenu`), `BoardProvisioningInterface`(`ensureGroup`·`ensureBoard`). 호출하는 쪽은 그대로 동작하지만, **이 인터페이스를 직접 구현한 확장은 시그니처에 같은 인자를 추가해야 합니다**

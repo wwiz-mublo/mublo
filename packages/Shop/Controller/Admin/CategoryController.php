@@ -6,6 +6,7 @@ use Mublo\Core\Response\ViewResponse;
 use Mublo\Core\Response\JsonResponse;
 use Mublo\Core\Context\Context;
 use Mublo\Packages\Shop\Service\CategoryService;
+use Mublo\Packages\Shop\Service\ShopConfigService;
 use Mublo\Packages\Shop\Helper\CategoryUrl;
 use Mublo\Contract\Member\MemberLevelCatalogInterface;
 use Mublo\Contract\Menu\MenuManagementInterface;
@@ -37,6 +38,7 @@ class CategoryController
     private SiteProvisioningInterface $menuProvisioning;
     private MenuManagementInterface $menuManagement;
     private ?FileUploader $fileUploader;
+    private ShopConfigService $shopConfigService;
 
     private const MENU_URL_PREFIX = CategoryUrl::MENU_PREFIX;
 
@@ -45,8 +47,10 @@ class CategoryController
         MemberLevelCatalogInterface $levelService,
         SiteProvisioningInterface $menuProvisioning,
         MenuManagementInterface $menuManagement,
+        ShopConfigService $shopConfigService,
         ?FileUploader $fileUploader = null
     ) {
+        $this->shopConfigService = $shopConfigService;
         $this->categoryService = $categoryService;
         $this->levelService = $levelService;
         $this->menuProvisioning = $menuProvisioning;
@@ -162,7 +166,7 @@ class CategoryController
             'subdirectory'       => 'shop/category',
             'include_date'       => false,
             'allowed_extensions' => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
-            'max_size'           => 5 * 1024 * 1024,
+            'max_size'           => $this->shopConfigService->getImageMaxBytes($domainId),
         ]);
 
         if (!$result->isSuccess()) {

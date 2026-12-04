@@ -370,6 +370,7 @@ class OrderController
                 'shipments'         => $shipments,
                 'shipmentItemNames' => $shipmentItemNames,
                 'reviewMeta'        => $reviewMeta,
+                'imageMaxSizeMb'    => $this->shopConfigService->getImageMaxSizeMb($domainId),
                 'cancelBlockedItems' => $cancelBlockedItems,
                 'claimsByDetail' => $claimsByDetail,
                 'claimableByDetail' => $claimableByDetail,

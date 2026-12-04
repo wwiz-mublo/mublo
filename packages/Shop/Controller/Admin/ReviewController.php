@@ -11,6 +11,7 @@ use Mublo\Infrastructure\Storage\FileUploader;
 use Mublo\Infrastructure\Storage\UploadedFile;
 use Mublo\Packages\Shop\Service\ReviewService;
 use Mublo\Packages\Shop\Service\OrderService;
+use Mublo\Packages\Shop\Service\ShopConfigService;
 use Mublo\Packages\Shop\Enum\OrderAction;
 
 class ReviewController
@@ -18,12 +19,15 @@ class ReviewController
     private ReviewService $reviewService;
     private FileUploader $fileUploader;
     private OrderService $orderService;
+    private ShopConfigService $shopConfigService;
 
     public function __construct(
         ReviewService $reviewService,
         FileUploader $fileUploader,
-        OrderService $orderService
+        OrderService $orderService,
+        ShopConfigService $shopConfigService
     ) {
+        $this->shopConfigService = $shopConfigService;
         $this->reviewService = $reviewService;
         $this->fileUploader = $fileUploader;
         $this->orderService = $orderService;
@@ -78,6 +82,7 @@ class ReviewController
             ->withData([
                 'pageTitle' => '구매후기 등록',
                 'review' => null,
+                'imageMaxSizeMb' => $this->shopConfigService->getImageMaxSizeMb($context->getDomainId() ?? 1),
             ]);
     }
 
@@ -119,6 +124,7 @@ class ReviewController
             ->withData([
                 'pageTitle' => '구매후기 수정',
                 'review' => $review,
+                'imageMaxSizeMb' => $this->shopConfigService->getImageMaxSizeMb($domainId),
             ]);
     }
 
@@ -151,7 +157,7 @@ class ReviewController
             $uploadResult = $this->fileUploader->upload($file, $domainId, [
                 'subdirectory'       => 'shop/review',
                 'allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp', 'gif'],
-                'max_size'           => 5 * 1024 * 1024,
+                'max_size'           => $this->shopConfigService->getImageMaxBytes($domainId),
             ]);
             if ($uploadResult->isSuccess()) {
                 $data["image{$i}"] = $this->fileUploader->getUrl(

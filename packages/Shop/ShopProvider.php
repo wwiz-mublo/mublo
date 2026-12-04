@@ -603,6 +603,7 @@ class ShopProvider implements ExtensionProviderInterface, InstallableExtensionIn
                 $c->get(MemberLevelCatalogInterface::class),
                 $c->get(SiteProvisioningInterface::class),
                 $c->get(MenuManagementInterface::class),
+                $c->get(ShopConfigService::class),
                 $c->get(FileUploader::class)
             )
         );
@@ -688,7 +689,8 @@ class ShopProvider implements ExtensionProviderInterface, InstallableExtensionIn
             new AdminReviewController(
                 $c->get(ReviewService::class),
                 $c->get(FileUploader::class),
-                $c->get(OrderService::class)
+                $c->get(OrderService::class),
+                $c->get(ShopConfigService::class)
             )
         );
         $container->singleton(InquiryController::class, fn(DependencyContainer $c) =>
@@ -708,7 +710,8 @@ class ShopProvider implements ExtensionProviderInterface, InstallableExtensionIn
                 $c->get(ProductService::class),
                 $c->get(FileUploader::class),
                 $c->get(SiteProvisioningInterface::class),
-                $c->get(MenuManagementInterface::class)
+                $c->get(MenuManagementInterface::class),
+                $c->get(ShopConfigService::class)
             )
         );
         $container->singleton(AdminWishlistController::class, fn(DependencyContainer $c) =>

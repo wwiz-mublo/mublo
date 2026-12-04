@@ -158,6 +158,7 @@ class ProductController
                 'rewardTypeOptions' => RewardType::productOptions(),
                 'optionModeOptions' => OptionMode::options(),
                 'memberLevels' => $memberLevels,
+                'imageMaxSizeMb' => $this->shopConfigService->getImageMaxSizeMb($domainId),
             ]);
     }
 
@@ -222,6 +223,7 @@ class ProductController
                 'rewardTypeOptions' => RewardType::productOptions(),
                 'optionModeOptions' => OptionMode::options(),
                 'memberLevels' => $memberLevels,
+                'imageMaxSizeMb' => $this->shopConfigService->getImageMaxSizeMb($domainId),
             ]);
     }
 
@@ -513,7 +515,7 @@ class ProductController
                     'subdirectory' => $storagePath,
                     'include_date' => false,
                     'allowed_extensions' => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
-                    'max_size' => 5 * 1024 * 1024,
+                    'max_size' => $this->shopConfigService->getImageMaxBytes($domainId),
                 ]);
 
                 if ($uploadResult->isSuccess()) {
