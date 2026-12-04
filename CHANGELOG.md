@@ -7,6 +7,9 @@
 ## [Unreleased]
 
 ### Added
+- Core: 회원의 공개 표시 정보를 일괄 조회하는 `Contract\Member\MemberPublicAppearanceQueryInterface`·`MemberPublicAppearance`를 추가했습니다. 내부 회원 ID나 추가필드 저장 구조 없이 공개 식별자·아바타 URL·최고관리자 여부를 도메인 단위로 돌려줍니다
+- Board: 게시판 목록·공지·상세·댓글 항목에 `author_avatar_url`(공개 아바타 URL, 없으면 빈 문자열)·`author_is_super`(최고관리자 표시)를 제공하고, 목록 항목에도 `author_public_id`를 채웁니다. 커스텀 스킨은 선택적으로 출력할 수 있습니다(SKIN-GUIDE 참고)
+- Core: 운영 진단용 `Server-Timing` 응답 헤더(boot·context·extensions·dispatch·app·php)를 추가했습니다. `.env`의 `SERVER_TIMING_ENABLED=true`일 때만 보냅니다(기본 꺼짐)
 - Core: 확장 사이 결합용 계약을 추가했습니다 — `Contract\Auth\ApiTokenValidatorInterface`(앱 API 의 Bearer 토큰을 발급 확장을 모른 채 검증), `Contract\Fcm\DeviceBindingInterface`(전화번호 ↔ 업무용 기기 연결), `Contract\Fcm\ContactSaveInterface`(고객 연락처를 업무 기기 전화번호부에 저장 요청), `Contract\Fcm\ResolveFcmDeviceDomainEvent`(도메인이 어느 도메인의 업무 기기를 쓰는지 질의). 모두 구현 확장이 `ContractRegistry` 에 1:1 로 등록하는 선택 계약이며 번들 구현은 없습니다
 - VisitorStats: 다른 확장이 방문자 통계 테이블을 읽지 않고 이벤트로 묻고 알릴 수 있게 `Contract\Tracking` 이벤트 3종을 추가하고 VisitorStats 가 구독합니다 — `ConversionStatusChangedEvent`(이미 기록된 전환의 상태만 변경, 캠페인 키·발생 시각 유지), `CampaignKeyLabelsEvent`(캠페인 키의 "그룹명 · 메모" 표시 이름 질의), `VisitorRefererLookupEvent`(세션·IP·시각으로 그날 방문의 유입경로 질의, 한 번에 200건). 마이그레이션은 필요 없습니다
 - Core: schema.org JSON-LD 생성 헬퍼 `Mublo\Helper\Seo\StructuredDataHelper` 를 추가했습니다 — `organization()`(상호·로고·주소·고객센터·사업자등록번호·공식 SNS), `webSite()`(사이트 검색 액션), `breadcrumbList()`, `faqPage()`/`faqPageFromGrouped()`, `article()`(비밀·미게시 글 제외), `toScriptTag()`(`</script>` 조기 종료 방지). 값이 없으면 null 을 돌려 빈 마크업을 내보내지 않습니다. 코어 화면에는 아직 붙이지 않았으며 Controller·스킨에서 골라 씁니다
@@ -27,6 +30,8 @@
 - AiSiteEditor 플러그인: 앱이 만든 사이트 변경 계획을 검증·미리보기·적용·복원합니다. 활성화하면 플러그인 마이그레이션이 실행됩니다
 
 ### Changed
+- Core: Redis 연결 대기 시간을 2초에서 0.2초로 줄였습니다(`.env`의 `REDIS_CONNECT_TIMEOUT`으로 조정). 한 요청에서 연결에 실패하면 같은 요청 안에서는 다시 연결을 시도하지 않습니다
+- Core: 도메인과 무관한 `/serve/` 정적 자산(프레임·뷰·블록 스킨)은 도메인 조회·세션·CSRF 없이 응답합니다. 패키지·플러그인 자산(`/serve/package/`·`/serve/plugin/`)은 이전처럼 도메인의 활성화 여부를 확인합니다. 도메인 해석·회원 조회 구독자·대시보드 위젯은 DB 연결을 실제로 쓸 때 엽니다. 확장 manifest 탐색은 요청마다 한 번만 합니다
 - Core: 안정 계약 메서드 끝에 선택 인자 `?SiteMutationContext $mutationContext = null`을 추가했습니다. 바깥 트랜잭션과 같은 revision으로 기록하려는 호출자가 넘깁니다 — `SiteProvisioningInterface`(`createMenuItem`·`placeMenuItem`·`ensureMenuItem`·`ensureMenuPlacement`·`ensurePageMenuPlacement`·`setPackageFrameOverride`·`updateCompanyConfig`·`updateSiteConfig`·`updateThemeConfig`·`updateSeoConfig`·`applyScreen`), `BlockKitGatewayInterface`(`applyPage`·`applyPosition`), `MenuManagementInterface`(`updateMenu`·`removeMenu`), `BoardProvisioningInterface`(`ensureGroup`·`ensureBoard`). 호출하는 쪽은 그대로 동작하지만, **이 인터페이스를 직접 구현한 확장은 시그니처에 같은 인자를 추가해야 합니다**
 - Core: 블록 행 변경(`BlockRowService`)과 블록 킷 적용(`BlockKitApplier`)이 직접 트랜잭션 대신 `Database::transaction()`을 씁니다. 바깥 트랜잭션의 일부로 실행되고, 커밋 뒤 작업은 최상위 commit 이후에 실행됩니다
 - VisitorStats: 관리자 메뉴에서 방문자 통계를 1단 메뉴로 올렸습니다. 클릭하면 대시보드로 이동합니다. 메뉴 코드가 `002_P_VisitorStats_001`에서 `P_VisitorStats_001`로 바뀌었습니다. VisitorStats 마이그레이션 `004_move_admin_menu_permission_code.sql`이 회원 등급별 관리자 메뉴 차단 설정을 새 코드로 옮깁니다. **기존 설치본은 마이그레이션이 자동으로 적용되지 않으니 실행해야 합니다.** 실행하기 전에는 방문자 통계를 막아 둔 등급도 방문자 통계 화면에 들어갈 수 있습니다
