@@ -112,6 +112,57 @@
  
  */
 
+/* =========================================================
+ * 공용 배경 스크롤 잠금 — window.MubloScrollLock
+ * ---------------------------------------------------------
+ * MubloRequest(로딩·알럿·확인 창)와 MubloModal 이 같은 잠금 하나를 쓴다.
+ * 둘이 따로 세면 한쪽이 다른 쪽의 'hidden' 을 "원래 값" 으로 저장했다가
+ * 나중에 되살려, 모든 창이 닫혀도 스크롤이 잠긴 채 남는다.
+ *
+ * - acquire() 는 토큰을 돌려주고, release(token) 은 그 토큰 몫만 푼다(두 번 풀어도 무해).
+ * - 원래 body 인라인 값은 잠금 수가 0→1 일 때 한 번 저장하고 1→0 일 때 한 번 되돌린다.
+ *   해제 순서가 잠금 순서와 엇갈려도 결과는 처음 값이다.
+ * - 이 블록은 MubloRequest.js·MubloModal.js 에 똑같이 들어 있다. 먼저 실린 쪽이 만들고
+ *   뒤에 실린 쪽은 있는 것을 쓴다. 고칠 때는 두 파일을 함께 고친다.
+ * ========================================================= */
+if (!window.MubloScrollLock) {
+    window.MubloScrollLock = (function () {
+        var held = new Set();
+        var savedOverflow = '';
+        var savedPaddingRight = '';
+
+        function acquire() {
+            if (held.size === 0) {
+                var body = document.body;
+                savedOverflow = body.style.overflow;
+                savedPaddingRight = body.style.paddingRight;
+                // 이미 외부(부트스트랩 모달 등)가 잠가 스크롤바가 없으면 폭이 0 이라 덧대지 않는다.
+                var scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+                body.style.overflow = 'hidden';
+                if (scrollbarWidth > 0) body.style.paddingRight = scrollbarWidth + 'px';
+            }
+            var token = {};
+            held.add(token);
+            return token;
+        }
+
+        function release(token) {
+            if (!token || !held.delete(token)) return false;
+            if (held.size === 0) {
+                document.body.style.overflow = savedOverflow;
+                document.body.style.paddingRight = savedPaddingRight;
+            }
+            return true;
+        }
+
+        function count() {
+            return held.size;
+        }
+
+        return Object.freeze({ acquire: acquire, release: release, count: count });
+    })();
+}
+
 const MubloRequest = (() => {
     /* =========================================================
      * Payload Type 정의
@@ -125,7 +176,6 @@ const MubloRequest = (() => {
     let cachedCsrfToken = null;
     let csrfPromise = null;
     let activeRequestCount = 0;
-    let scrollLockCount = 0;
     const callbacks = {};
     const renderers = {};
     const pendingRequests = new Map(); // requestKey → Set<AbortController>
@@ -222,32 +272,19 @@ const MubloRequest = (() => {
     }
 
     // -----------------------------------
-    // 공용 배경 스크롤 잠금 (progress / alert / confirm 공유, ref-count)
-    // 스크롤바 폭만큼 padding-right로 보정해 레이아웃 흔들림·스크롤바 노출을 막는다.
+    // 배경 스크롤 잠금 (progress / alert / confirm) — 공용 window.MubloScrollLock 위임
+    // MubloRequest 가 쥔 토큰만 모아 두고, 풀 때는 그중 하나를 돌려준다.
+    // 스크롤바 폭 보정·원래 값 보존은 공용 잠금이 맡는다.
     // -----------------------------------
-    // 잠그기 직전의 body inline 스타일을 보존한다. 부트스트랩 모달 백드랍 등
-    // 외부 스크롤락 위에 alert가 겹칠 때, 우리 unlock이 남의 락을 지우지 않도록
-    // '' 하드코딩 대신 원래 값으로 복원한다.
-    let savedBodyOverflow = '';
-    let savedBodyPaddingRight = '';
+    const heldScrollLocks = [];
 
     function lockScroll() {
-        if (scrollLockCount === 0) {
-            savedBodyOverflow = document.body.style.overflow;
-            savedBodyPaddingRight = document.body.style.paddingRight;
-            const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
-            document.body.style.overflow = 'hidden';
-            if (scrollbarWidth > 0) document.body.style.paddingRight = scrollbarWidth + 'px';
-        }
-        scrollLockCount++;
+        heldScrollLocks.push(window.MubloScrollLock.acquire());
     }
 
     function unlockScroll() {
-        scrollLockCount = Math.max(0, scrollLockCount - 1);
-        if (scrollLockCount === 0) {
-            document.body.style.overflow = savedBodyOverflow;
-            document.body.style.paddingRight = savedBodyPaddingRight;
-        }
+        const token = heldScrollLocks.pop();
+        if (token) window.MubloScrollLock.release(token);
     }
 
     // 기존 alert/confirm 오버레이를 즉시 제거한다.
@@ -1070,13 +1107,9 @@ const MubloRequest = (() => {
         cachedCsrfToken = null;
         activeRequestCount = 0;
 
-        // 우리 락이 남았을 때만 저장해 둔 원래 값으로 복원한다.
-        // ''로 밀면 부트스트랩 모달 등 외부 컴포넌트의 스크롤락까지 지워버린다.
-        if (scrollLockCount > 0) {
-            scrollLockCount = 0;
-            document.body.style.overflow = savedBodyOverflow;
-            document.body.style.paddingRight = savedBodyPaddingRight;
-        }
+        // MubloRequest 가 쥔 몫만 돌려준다. 공용 잠금 전체를 0 으로 밀면
+        // 열려 있는 MubloModal 의 잠금까지 풀린다.
+        while (heldScrollLocks.length) unlockScroll();
 
         config.log('Destroyed');
     }
