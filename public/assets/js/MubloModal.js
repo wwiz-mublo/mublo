@@ -111,6 +111,18 @@ class MubloModal {
         if (this.onBeforeOpen && this.onBeforeOpen() === false) return;
 
         MubloModal._loadCSS();
+
+        // 닫히는 중(200ms 애니메이션)에 다시 열면 예약된 정리를 취소한다.
+        // 그대로 두면 새로 연 창을 지우고 잠금까지 풀어 버린다.
+        if (this._closeTimer) {
+            clearTimeout(this._closeTimer);
+            this._closeTimer = null;
+        }
+        // 같은 id 의 다른 인스턴스가 열려 있으면 그 창의 잠금까지 정리한다.
+        // 요소만 지우면 그 인스턴스의 스크롤 잠금 토큰이 영영 풀리지 않는다.
+        const previous = MubloModal._instances.get(this.id);
+        if (previous && previous !== this) previous._dispose();
+
         this._removeExisting();
         this._createElement();
 
@@ -128,18 +140,8 @@ class MubloModal {
         const content = this._element.querySelector('.customModal-content');
         if (content) content.classList.remove('open');
 
-        setTimeout(() => {
-            if (this._element) {
-                this._element.style.display = 'none';
-                this._element.remove();
-                this._element = null;
-            }
-            MubloModal._instances.delete(this.id);
-            if (this._scrollLockToken) {
-                window.MubloScrollLock.release(this._scrollLockToken);
-                this._scrollLockToken = null;
-            }
-        }, 200);
+        if (this._closeTimer) clearTimeout(this._closeTimer);
+        this._closeTimer = setTimeout(() => this._dispose(), 200);
     }
 
     setContent(html) {
@@ -161,6 +163,27 @@ class MubloModal {
     /* =========================================================
      * 내부 메서드
      * ========================================================= */
+
+    // 요소 제거·인스턴스 등록 해제·스크롤 잠금 반환을 한 번에 한다(여러 번 불러도 무해).
+    // 등록은 자기 것일 때만 지운다 — 같은 id 로 새 인스턴스가 이미 등록됐을 수 있다.
+    _dispose() {
+        if (this._closeTimer) {
+            clearTimeout(this._closeTimer);
+            this._closeTimer = null;
+        }
+        if (this._element) {
+            this._element.style.display = 'none';
+            this._element.remove();
+            this._element = null;
+        }
+        if (MubloModal._instances.get(this.id) === this) {
+            MubloModal._instances.delete(this.id);
+        }
+        if (this._scrollLockToken) {
+            window.MubloScrollLock.release(this._scrollLockToken);
+            this._scrollLockToken = null;
+        }
+    }
 
     _removeExisting() {
         const existing = document.getElementById(this.id);
