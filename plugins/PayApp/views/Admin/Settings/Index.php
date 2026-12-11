@@ -96,7 +96,7 @@ $secretFields = [
                                 <?= $meta['required'] ? '<span class="text-danger">*</span>' : '<span class="text-muted small">(권장)</span>' ?>
                                 <span class="badge ms-auto payapp-secret-badge"></span>
                             </label>
-                            <div class="input-group">
+                            <div class="payapp-secret-group<?= $saved ? ' input-group' : '' ?>">
                                 <input type="text" name="formData[<?= $field ?>]" class="form-control payapp-secret-input" value=""
                                        autocomplete="off" spellcheck="false" autocapitalize="off"
                                        data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other">
@@ -221,6 +221,9 @@ function renderPayAppSecret(box) {
         : saved ? '●●●●●●●● (변경할 때만 입력)'
         : box.dataset.placeholder;
 
+    // 버튼을 숨겨도 input-group 안에 남으면 input 이 마지막 자식이 아니라 오른쪽 모서리가 각진다
+    // — 버튼이 보일 때만 input-group 으로 묶는다
+    box.querySelector('.payapp-secret-group').classList.toggle('input-group', saved);
     btn.classList.toggle('d-none', !saved);
     btn.classList.toggle('btn-outline-danger', !clearing);
     btn.classList.toggle('btn-outline-secondary', clearing);
