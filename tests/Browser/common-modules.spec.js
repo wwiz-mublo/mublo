@@ -79,3 +79,27 @@ test('MubloRequest fetches CSRF only for state-changing requests', async ({ page
   expect(csrfRequests).toBe(1);
   expect(mutationToken).toBe('csrf-test-token');
 });
+
+test('MubloModal confirm/prompt called in the same tick each settle their own Promise', async ({ page }) => {
+  await page.setContent('<main>page</main>');
+  await page.addScriptTag({ path: modalJs });
+  await page.evaluate(() => {
+    window.__results = {};
+    MubloModal.confirm('first').then(v => { window.__results.first = v; });
+    MubloModal.confirm('second').then(v => { window.__results.second = v; });
+    MubloModal.prompt('third').then(v => { window.__results.third = v; });
+    MubloModal.prompt('fourth').then(v => { window.__results.fourth = v; });
+  });
+
+  const modals = page.locator('.customModal');
+  await expect(modals).toHaveCount(4);
+  await modals.nth(0).locator('[data-action="cancel"]').click();
+  await modals.nth(1).locator('[data-action="confirm"]').click();
+  await page.locator('.customModal', { hasText: 'third' }).locator('[data-action="cancel"]').click();
+  await page.locator('.customModal', { hasText: 'fourth' }).locator('input').fill('typed');
+  await page.locator('.customModal', { hasText: 'fourth' }).locator('[data-action="confirm"]').click();
+
+  await expect.poll(() => page.evaluate(() => window.__results)).toEqual({
+    first: false, second: true, third: null, fourth: 'typed',
+  });
+});

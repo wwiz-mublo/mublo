@@ -76,6 +76,9 @@ class MubloModal {
 
     static _cssLoaded = false;
     static _instances = new Map();
+    // 자동 id 일련번호 — Date.now() 만 쓰면 같은 밀리초의 두 호출이 같은 id 를 받아
+    // 나중 창이 먼저 창을 대체하고, 먼저 연 confirm/prompt 의 Promise 가 끝나지 않는다.
+    static _idSeq = 0;
 
     /**
      * @param {Object} options
@@ -90,7 +93,7 @@ class MubloModal {
      * @param {Function} [options.onBeforeClose]
      */
     constructor(options = {}) {
-        this.id = options.id || 'mubloModal_' + Date.now();
+        this.id = options.id || MubloModal._uniqueId('mubloModal');
         this.title = options.title ?? '';
         this.className = options.className || '';
         this.content = options.content || '';
@@ -183,6 +186,10 @@ class MubloModal {
             window.MubloScrollLock.release(this._scrollLockToken);
             this._scrollLockToken = null;
         }
+    }
+
+    static _uniqueId(prefix) {
+        return prefix + '_' + Date.now() + '_' + (++MubloModal._idSeq);
     }
 
     _removeExisting() {
@@ -285,7 +292,7 @@ class MubloModal {
      */
     static confirm(message, title = '확인') {
         return new Promise((resolve) => {
-            const id = 'mubloConfirm_' + Date.now();
+            const id = MubloModal._uniqueId('mubloConfirm');
             const modal = new MubloModal({
                 id,
                 title,
@@ -334,7 +341,7 @@ class MubloModal {
      */
     static prompt(message, title = '입력', options = {}) {
         return new Promise((resolve) => {
-            const id = 'mubloPrompt_' + Date.now();
+            const id = MubloModal._uniqueId('mubloPrompt');
             const inputId = id + '_input';
             const placeholder = MubloModal._escapeHtml(options.placeholder || '');
             const defaultValue = MubloModal._escapeHtml(options.defaultValue || '');
