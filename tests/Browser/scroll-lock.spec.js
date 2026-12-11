@@ -177,3 +177,48 @@ test('MubloRequest.destroy releases only its own locks', async ({ page }) => {
   await closeModal(page, 'm1');
   await expectRestored(page, initial);
 });
+
+test('reopening the same id with a new instance does not leak the old lock', async ({ page }) => {
+  const initial = await setup(page);
+  await page.evaluate(() => {
+    window.__a = new MubloModal({ id: 'same', title: 'a', content: 'a' });
+    window.__b = new MubloModal({ id: 'same', title: 'b', content: 'b' });
+    window.__a.open();
+    window.__b.open();
+  });
+  expect(await lockCount(page)).toBe(1);
+  await expect(page.locator('#same')).toHaveCount(1);
+  await page.evaluate(() => window.__b.close());
+  await expectRestored(page, initial);
+});
+
+test('a new instance opened while the old one with the same id is still closing stays open', async ({ page }) => {
+  const initial = await setup(page);
+  await page.evaluate(() => {
+    window.__a = new MubloModal({ id: 'same', title: 'a', content: 'a' });
+    window.__a.open();
+    window.__a.close();
+    window.__b = new MubloModal({ id: 'same', title: 'b', content: 'b' });
+    window.__b.open();
+  });
+  await page.waitForTimeout(400);
+  await expect(page.locator('#same')).toHaveCount(1);
+  await expectLocked(page);
+  expect(await page.evaluate(() => MubloModal._instances.get('same') === window.__b)).toBe(true);
+  await page.evaluate(() => window.__b.close());
+  await expectRestored(page, initial);
+});
+
+test('the same instance reopened while closing stays open', async ({ page }) => {
+  const initial = await setup(page);
+  await openModal(page, 'm1');
+  await page.evaluate(() => {
+    window.__modals.m1.close();
+    window.__modals.m1.open();
+  });
+  await page.waitForTimeout(400);
+  await expect(page.locator('#m1')).toHaveCount(1);
+  expect(await lockCount(page)).toBe(1);
+  await closeModal(page, 'm1');
+  await expectRestored(page, initial);
+});
