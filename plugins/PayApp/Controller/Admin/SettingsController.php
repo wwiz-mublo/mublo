@@ -70,10 +70,18 @@ class SettingsController
             'feedback_ip_allowlist' => trim((string) ($formData['feedback_ip_allowlist'] ?? '')),
         ];
 
-        // 비밀값은 화면에 다시 내려보내지 않는다 — 빈 칸으로 저장하면 기존 값을 유지한다
+        // 비밀값은 화면에 다시 내려보내지 않는다 — 빈 칸으로 저장하면 기존 값을 유지하고,
+        // 삭제 버튼으로 clear 플래그가 켜진 칸만 비운다. 새 값이 있으면 새 값이 우선한다.
+        $clear = is_array($formData['clear'] ?? null) ? $formData['clear'] : [];
         foreach (PayAppConfigService::SENSITIVE_FIELDS as $field) {
             $submitted = trim((string) ($formData[$field] ?? ''));
-            $config[$field] = $submitted !== '' ? $submitted : (string) ($current[$field] ?? '');
+            if ($submitted !== '') {
+                $config[$field] = $submitted;
+            } elseif ((string) ($clear[$field] ?? '') === '1') {
+                $config[$field] = '';
+            } else {
+                $config[$field] = (string) ($current[$field] ?? '');
+            }
         }
 
         $this->configService->saveConfig($domainId, $config);
