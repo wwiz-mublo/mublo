@@ -21,19 +21,61 @@
  * ============================================================
  */
 
+/* =========================================================
+ * 공용 배경 스크롤 잠금 — window.MubloScrollLock
+ * ---------------------------------------------------------
+ * MubloRequest(로딩·알럿·확인 창)와 MubloModal 이 같은 잠금 하나를 쓴다.
+ * 둘이 따로 세면 한쪽이 다른 쪽의 'hidden' 을 "원래 값" 으로 저장했다가
+ * 나중에 되살려, 모든 창이 닫혀도 스크롤이 잠긴 채 남는다.
+ *
+ * - acquire() 는 토큰을 돌려주고, release(token) 은 그 토큰 몫만 푼다(두 번 풀어도 무해).
+ * - 원래 body 인라인 값은 잠금 수가 0→1 일 때 한 번 저장하고 1→0 일 때 한 번 되돌린다.
+ *   해제 순서가 잠금 순서와 엇갈려도 결과는 처음 값이다.
+ * - 이 블록은 MubloRequest.js·MubloModal.js 에 똑같이 들어 있다. 먼저 실린 쪽이 만들고
+ *   뒤에 실린 쪽은 있는 것을 쓴다. 고칠 때는 두 파일을 함께 고친다.
+ * ========================================================= */
+if (!window.MubloScrollLock) {
+    window.MubloScrollLock = (function () {
+        var held = new Set();
+        var savedOverflow = '';
+        var savedPaddingRight = '';
+
+        function acquire() {
+            if (held.size === 0) {
+                var body = document.body;
+                savedOverflow = body.style.overflow;
+                savedPaddingRight = body.style.paddingRight;
+                // 이미 외부(부트스트랩 모달 등)가 잠가 스크롤바가 없으면 폭이 0 이라 덧대지 않는다.
+                var scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+                body.style.overflow = 'hidden';
+                if (scrollbarWidth > 0) body.style.paddingRight = scrollbarWidth + 'px';
+            }
+            var token = {};
+            held.add(token);
+            return token;
+        }
+
+        function release(token) {
+            if (!token || !held.delete(token)) return false;
+            if (held.size === 0) {
+                document.body.style.overflow = savedOverflow;
+                document.body.style.paddingRight = savedPaddingRight;
+            }
+            return true;
+        }
+
+        function count() {
+            return held.size;
+        }
+
+        return Object.freeze({ acquire: acquire, release: release, count: count });
+    })();
+}
+
 class MubloModal {
 
     static _cssLoaded = false;
     static _instances = new Map();
-
-    // 배경 스크롤 잠금 — MubloRequest 와 동일한 기법(body overflow:hidden + 스크롤바 폭 보정)으로
-    // 통일한다. 기존 html.noscroll(position:fixed) 방식은 자체 스크롤 컨테이너를 쓰는 관리자
-    // 레이아웃에서 실제 스크롤을 못 잡았다. ref-count 로 다중 모달 스택을 처리하고, 잠그기 직전
-    // body 인라인 스타일을 보존했다가 마지막 해제 때 복원해 외부(부트스트랩 백드랍·MubloRequest)
-    // 락 위에 겹쳐도 이중 보정/충돌이 없다.
-    static _scrollLockCount = 0;
-    static _savedBodyOverflow = '';
-    static _savedBodyPaddingRight = '';
 
     /**
      * @param {Object} options
@@ -93,9 +135,9 @@ class MubloModal {
                 this._element = null;
             }
             MubloModal._instances.delete(this.id);
-            if (this._scrollLocked) {
-                MubloModal._unlockScroll();
-                this._scrollLocked = false;
+            if (this._scrollLockToken) {
+                window.MubloScrollLock.release(this._scrollLockToken);
+                this._scrollLockToken = null;
             }
         }, 200);
     }
@@ -142,10 +184,9 @@ class MubloModal {
         this._element = document.getElementById(this.id);
         this._element.style.display = 'flex';
 
-        // 배경 스크롤 잠금 (인스턴스당 1회, ref-count 공유)
-        if (!this._scrollLocked) {
-            MubloModal._lockScroll();
-            this._scrollLocked = true;
+        // 배경 스크롤 잠금 (인스턴스당 1회, 공용 window.MubloScrollLock 토큰)
+        if (!this._scrollLockToken) {
+            this._scrollLockToken = window.MubloScrollLock.acquire();
         }
 
         // 애니메이션 트리거 (다음 프레임)
@@ -343,27 +384,6 @@ class MubloModal {
         link.href = href;
         document.head.appendChild(link);
         MubloModal._cssLoaded = true;
-    }
-
-    static _lockScroll() {
-        if (MubloModal._scrollLockCount === 0) {
-            // 이미 외부(MubloRequest·부트스트랩 등)가 body 를 잠갔으면 스크롤바가 없어
-            // scrollbarWidth 가 0 이 되므로 padding 을 덧대지 않는다(이중 보정 방지).
-            MubloModal._savedBodyOverflow = document.body.style.overflow;
-            MubloModal._savedBodyPaddingRight = document.body.style.paddingRight;
-            const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
-            document.body.style.overflow = 'hidden';
-            if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
-        }
-        MubloModal._scrollLockCount++;
-    }
-
-    static _unlockScroll() {
-        MubloModal._scrollLockCount = Math.max(0, MubloModal._scrollLockCount - 1);
-        if (MubloModal._scrollLockCount === 0) {
-            document.body.style.overflow = MubloModal._savedBodyOverflow;
-            document.body.style.paddingRight = MubloModal._savedBodyPaddingRight;
-        }
     }
 
     /* =========================================================

@@ -195,8 +195,8 @@
     to { transform: rotate(360deg); }
 }
 
-/* 배경 스크롤 잠금은 JS(MubloModal._lockScroll)가 body overflow:hidden + 스크롤바 폭
- * 보정으로 처리한다 — MubloRequest 와 동일 기법. (구 html.noscroll 방식 폐기) */
+/* 배경 스크롤 잠금은 JS(공용 window.MubloScrollLock)가 body overflow:hidden + 스크롤바 폭
+ * 보정으로 처리한다 — MubloRequest 와 같은 잠금을 공유. (구 html.noscroll 방식 폐기) */
 
 /* 사이즈 변형 */
 .customModal.modal-sm .customModal-dialog { max-width: 400px; }
