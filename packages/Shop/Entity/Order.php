@@ -151,6 +151,7 @@ final class Order
             'shipping_fee' => $this->shippingFee,
             'shipping_breakdown' => $this->shippingBreakdown,
             'tax_amount' => $this->taxAmount,
+            'total_amount' => max(0, $this->getFinalAmount()),
             'shipping_zip' => $this->shippingZip,
             'shipping_address1' => $this->shippingAddress1,
             'shipping_address2' => $this->shippingAddress2,
