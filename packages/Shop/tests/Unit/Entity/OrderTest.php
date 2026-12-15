@@ -191,4 +191,26 @@ class OrderTest extends TestCase
             $this->assertArrayHasKey($key, $array, "toArray()에 '{$key}' 키가 없습니다.");
         }
     }
+
+    /**
+     * 주문 상태 액션(알림·비율 포인트)이 읽는 최종 결제 금액
+     */
+    public function testToArrayContainsTotalAmount(): void
+    {
+        $amounts = [
+            'total_price'     => 50000,
+            'extra_price'     => 1000,
+            'shipping_fee'    => 3000,
+            'tax_amount'      => 0,
+            'point_used'      => 2000,
+            'coupon_discount' => 5000,
+        ];
+
+        $order = Order::fromArray($this->makeOrderData($amounts));
+        $this->assertSame(47000, $order->toArray()['total_amount']);
+
+        // 할인이 주문 금액보다 커도 음수가 되지 않는다
+        $overDiscounted = Order::fromArray($this->makeOrderData(['coupon_discount' => 60000] + $amounts));
+        $this->assertSame(0, $overDiscounted->toArray()['total_amount']);
+    }
 }
