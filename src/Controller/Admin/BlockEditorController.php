@@ -136,11 +136,7 @@ class BlockEditorController
             ));
         }
 
-        $view = trim((string) $request->query('mode', '')) === 'shared'
-            ? 'blockeditor/shared'
-            : 'blockeditor/index';
-
-        return ViewResponse::view($view)
+        return ViewResponse::view('blockeditor/index')
             ->fullPage()
             ->withData([
                 'pageTitle' => '블록 에디터',
