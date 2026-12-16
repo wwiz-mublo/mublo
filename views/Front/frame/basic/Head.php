@@ -152,7 +152,7 @@ if (!in_array($defaultTheme, ['auto', 'light', 'dark'], true)) {
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=<?= htmlspecialchars($metaPixel) ?>&ev=PageView&noscript=1"/></noscript>
 <?php endif; ?>
 <?php if ($kakaoPixel): ?>
-<script type="text/javascript" charset="UTF-8" src="//t1.daumcdn.net/kas/static/kp.js"></script>
+<script type="text/javascript" charset="UTF-8" src="//t1.kakaocdn.net/kas/static/kp.js"></script>
 <script type="text/javascript">kakaoPixel('<?= htmlspecialchars($kakaoPixel) ?>').pageView();</script>
 <meta name="kakao-pixel" data-kakao-pixel="<?= htmlspecialchars($kakaoPixel) ?>">
 <?php endif; ?>

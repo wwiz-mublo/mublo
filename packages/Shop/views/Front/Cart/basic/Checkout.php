@@ -381,7 +381,7 @@ $checkoutScripts = $checkoutScripts ?? [];
 foreach ($checkoutScripts as $pgScript): ?>
 <script><?= $pgScript ?></script>
 <?php endforeach; ?>
-<script src="//t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+<script src="//t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
 <script type="application/json" id="checkout-data"><?= json_encode([
     'isGuest'      => (bool) $isGuest,
     'ordererEmailRequired' => $ordererEmailRequired,

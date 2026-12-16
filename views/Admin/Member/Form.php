@@ -568,7 +568,7 @@ $submitUrl = $isEdit ? "/admin/member/update/{$memberId}" : '/admin/member/store
 </form>
 
 <!-- 다음 주소 검색 API -->
-<script src="//t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+<script src="//t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     var memberId = <?= json_encode($memberId) ?>;

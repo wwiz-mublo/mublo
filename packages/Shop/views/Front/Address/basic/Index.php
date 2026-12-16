@@ -91,5 +91,5 @@ $this->assets->addCss('/serve/package/Shop/views/Front/Address/basic/_assets/css
     <?php endif; ?>
 </div>
 
-<script src="//t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+<script src="//t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
 <script src="<?= asset('/serve/package/Shop/views/Front/Address/basic/_assets/js/address-index.js') ?>"></script>
