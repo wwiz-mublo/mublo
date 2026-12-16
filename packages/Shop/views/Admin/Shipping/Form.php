@@ -312,7 +312,7 @@ $t = $template ?? [];
 </form>
 
 <!-- 다음(Daum) 우편번호 검색 API -->
-<script src="//t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+<script src="//t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
 <script>
 (function() {
     // 우편번호 찾기 (출고지/반품지 공용) — data-zip-target 으로 대상 구분
