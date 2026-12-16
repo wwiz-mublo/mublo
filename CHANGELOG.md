@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-16
+
+완성되지 않은 기능이 1.12.0에 잘못 포함되어 거둬들입니다. 기존 블록 에디터와 저장된 블록 데이터에는 영향이 없습니다.
+
+### Removed
+- 관리자(블록 에디터): 상단의 **새 편집기** 버튼과 `/admin/block-editor?mode=shared` 화면을 뺐습니다. 1.12.0에서 이 화면은 열면 빈 화면만 나왔습니다. 이제 그 주소로 들어가도 기존 블록 에디터가 열립니다. 파일을 덮어써서 올리는 경우 `public/assets/vendor/mublo-site-editor/` 폴더와 `public/assets/js/admin/shared-site-editor.js`, `views/Admin/Blockeditor/Shared.php`를 직접 지우세요. 남아 있어도 동작에는 영향이 없습니다
+- AiSiteEditor 플러그인: 번들에서 뺐습니다. 덮어써서 올리는 경우 `plugins/AiSiteEditor/` 폴더를 직접 지우세요. 활성화한 적이 있는 사이트에는 플러그인이 만든 테이블이 남지만 다른 기능에는 영향이 없습니다. 코어의 `Contract\SiteEditor` 계약은 그대로 있습니다
+
 ## [1.12.0] - 2026-12-16
 
 ### Added
@@ -446,7 +454,8 @@
 - Plugin: SendonSms — 센드온 SMS/LMS/MMS 발송 (도메인별 API 연동)
 - Plugin: SendonTalk — 센드온 API 기반 카카오 알림톡 발송
 
-[Unreleased]: https://github.com/wwiz-mublo/mublo/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/wwiz-mublo/mublo/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/wwiz-mublo/mublo/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/wwiz-mublo/mublo/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/wwiz-mublo/mublo/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/wwiz-mublo/mublo/compare/v1.9.0...v1.10.0
