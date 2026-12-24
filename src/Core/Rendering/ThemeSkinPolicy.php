@@ -95,6 +95,29 @@ final class ThemeSkinPolicy
         return self::DEFAULT_SKIN;
     }
 
+    /**
+     * 구성요소에 설치된 스킨 이름 — 형식이 안전한 디렉터리만, 이름순.
+     *
+     * @return list<string>
+     */
+    public static function installedSkins(string $component, ?string $viewPath = null): array
+    {
+        if (!isset(self::COMPONENT_DIRECTORIES[$component])) {
+            return [];
+        }
+        $dir = rtrim($viewPath ?? MUBLO_VIEW_PATH, '/\\')
+            . DIRECTORY_SEPARATOR
+            . str_replace('/', DIRECTORY_SEPARATOR, self::COMPONENT_DIRECTORIES[$component]);
+        $skins = [];
+        foreach (is_dir($dir) ? (scandir($dir) ?: []) : [] as $name) {
+            if (self::isValidName($name) && is_dir($dir . DIRECTORY_SEPARATOR . $name)) {
+                $skins[] = $name;
+            }
+        }
+        sort($skins, SORT_STRING);
+        return $skins;
+    }
+
     /** @return string[] */
     public static function components(): array
     {

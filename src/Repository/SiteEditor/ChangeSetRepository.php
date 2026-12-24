@@ -63,6 +63,21 @@ final class ChangeSetRepository
     }
 
     /**
+     * 최근 변경 묶음(만든 시각 역순).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listRecent(int $domainId, int $limit): array
+    {
+        $rows = $this->db->table('site_change_sets')
+            ->where('domain_id', '=', $domainId)
+            ->orderBy('created_at', 'DESC')
+            ->limit(max(1, min(100, $limit)))
+            ->get();
+        return array_map(fn (array $row): array => $this->decodeChangeSet($row), $rows);
+    }
+
+    /**
      * 같은 변경안으로 이미 만든, 아직 적용하지 않은 묶음.
      *
      * @return array<string, mixed>|null

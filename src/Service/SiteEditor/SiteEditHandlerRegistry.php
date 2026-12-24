@@ -6,6 +6,7 @@ namespace Mublo\Service\SiteEditor;
 use Mublo\Contract\SiteEditor\SiteEditContext;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
 use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorToolOptionsInterface;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
@@ -70,6 +71,28 @@ final class SiteEditHandlerRegistry
             throw SiteEditRejection::of(SiteEditErrorCode::TOOL_HANDLER_CONFLICT, "도구 {$tool} 를 같은 우선순위로 처리하는 handler 가 둘 이상입니다.");
         }
         return $best;
+    }
+
+    /**
+     * 이 사이트에서 handler 가 맡는 카탈로그 도구와 그 선택지.
+     *
+     * @param list<string> $tools 프로토콜 카탈로그의 도구 이름
+     * @return array<string, array<string, list<array<string, mixed>>>> 도구 → 입력 필드 → 선택지
+     */
+    public function availableTools(array $tools, SiteEditContext $context): array
+    {
+        $available = [];
+        foreach ($tools as $tool) {
+            try {
+                $handler = $this->handlerFor($tool, ['tool' => $tool, 'target' => [], 'input' => []], $context);
+            } catch (\Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException) {
+                continue;
+            }
+            $available[$tool] = $handler instanceof SiteEditorToolOptionsInterface
+                ? $handler->toolOptions($tool, $context->domainId)
+                : [];
+        }
+        return $available;
     }
 
     /** @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException */

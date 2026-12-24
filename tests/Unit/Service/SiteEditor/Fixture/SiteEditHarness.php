@@ -56,7 +56,7 @@ final class SiteEditHarness
         return ['content_type' => 'html', 'html_draft' => ['request' => '블록', 'html' => $html, 'css' => '']];
     }
 
-    private static function passThroughHtml(): HtmlBlockDraftInterface
+    public static function passThroughHtml(): HtmlBlockDraftInterface
     {
         return new class implements HtmlBlockDraftInterface {
             public function prompts(int $domainId, string $request, ?array $current = null): array

@@ -31,6 +31,12 @@ final readonly class SiteEditActor
         return new self(SiteMutationContext::SOURCE_ADMIN, $memberId, $isSuper);
     }
 
+    /** 외부 편집 앱 — 회원이 아니고 최고관리자 권한도 없다. */
+    public static function api(): self
+    {
+        return new self(SiteMutationContext::SOURCE_API);
+    }
+
     /** @return array{source:string,member_id:?int,is_super:bool} */
     public function toArray(): array
     {

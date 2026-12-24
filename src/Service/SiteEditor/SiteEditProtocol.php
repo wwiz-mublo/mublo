@@ -1,0 +1,81 @@
+<?php
+declare(strict_types=1);
+
+namespace Mublo\Service\SiteEditor;
+
+/**
+ * 사이트 편집 프로토콜 v1 — 도구 카탈로그, 오류 코드의 HTTP 상태, 클라이언트 권한(scope).
+ *
+ * 문서: docs/reference/site-editor-protocol.md. 이 클래스와 문서가 어긋나면 이 클래스가 기준이다.
+ * 카탈로그는 프로토콜이 아는 도구 전부다. 실제로 쓸 수 있는 도구는 사이트에 handler 가 있는 것뿐이다(capabilities).
+ */
+final class SiteEditProtocol
+{
+    public const VERSION = 1;
+
+    /** 사이트 요약·이력·변경 묶음 읽기 */
+    public const SCOPE_READ = 'site_editor.read';
+    /** 변경안 검증·미리보기(운영 사이트는 바뀌지 않는다) */
+    public const SCOPE_PLAN = 'site_editor.plan';
+    /** 적용·되돌리기(운영 사이트가 바뀐다) */
+    public const SCOPE_APPLY = 'site_editor.apply';
+
+    /** 변경안 한 개에 담을 수 있는 operation 수 — ChangePlan 과 같다. */
+    public const MAX_OPERATIONS = ChangePlan::MAX_OPERATIONS;
+
+    /**
+     * @var array<string, array{group:string,target:string,input:string,summary:string}>
+     */
+    public const TOOLS = [
+        'block.add' => [
+            'group' => 'block',
+            'target' => '{slot}',
+            'input' => '{row?, columns: [칸 1~4], place?}',
+            'summary' => '블록 행을 자리에 추가한다. 칸은 html(html_draft) 또는 규격이 등록된 콘텐츠 타입(config).',
+        ],
+        'block.update' => [
+            'group' => 'block',
+            'target' => '{row}',
+            'input' => '{row?, columns?: [{index, ...}]}',
+            'summary' => '행 설정·칸 내용을 고친다. include 칸이 든 행은 고칠 수 없다.',
+        ],
+        'block.move' => ['group' => 'block', 'target' => '{row}', 'input' => '{slot?, place?}', 'summary' => '행을 같은 메뉴 범위 안에서 옮긴다.'],
+        'block.toggle' => ['group' => 'block', 'target' => '{row}', 'input' => '{active: bool}', 'summary' => '행을 보이거나 숨긴다.'],
+        'block.remove' => ['group' => 'block', 'target' => '{row}', 'input' => '{}', 'summary' => '행을 지운다.'],
+        'block.duplicate' => ['group' => 'block', 'target' => '{row}', 'input' => '{slot?, place?}', 'summary' => '행을 복제한다. 자리를 주지 않으면 원래 자리 바로 뒤.'],
+        'menu.add' => [
+            'group' => 'menu',
+            'target' => '{parent: 배치ID|null}',
+            'input' => '{label, url?, target?, visibility?, min_level?, show_on_pc?, show_on_mobile?, is_active?, icon?, place?}',
+            'summary' => '메인 메뉴 트리에 메뉴를 추가한다.',
+        ],
+        'menu.update' => ['group' => 'menu', 'target' => '{menu: 배치ID}', 'input' => 'menu.add 필드(place 제외)', 'summary' => '메뉴를 고친다. 시스템·확장 메뉴는 이름·표시 여부만.'],
+        'menu.move' => ['group' => 'menu', 'target' => '{menu: 배치ID}', 'input' => '{parent?, place?}', 'summary' => '메뉴를 다른 부모·자리로 옮긴다.'],
+        'menu.remove' => ['group' => 'menu', 'target' => '{menu: 배치ID}', 'input' => '{}', 'summary' => '트리에서 뺀다(메뉴 항목은 남는다). 시스템 메뉴는 뺄 수 없다.'],
+        'site.update' => [
+            'group' => 'site',
+            'target' => '{}',
+            'input' => '{site_title?, site_subtitle?, primary_color?, layout_type?, layout_*_width?, sidebar_*_mobile?, layout_max_width?, content_max_width?, use_main_layout?, front_theme_default?}',
+            'summary' => '사이트 이름·대표색·레이아웃 등 화면 모습 설정을 고친다.',
+        ],
+        'theme.apply' => ['group' => 'site', 'target' => '{}', 'input' => '{frame?, index?, member?, auth?, mypage?, policy?, search?}', 'summary' => '프런트 스킨을 바꾼다. tool_options 의 스킨만.'],
+        'board_group.add' => ['group' => 'board', 'target' => '{}', 'input' => '{group_slug, group_name}', 'summary' => '게시판 그룹을 만든다.'],
+        'board.add' => ['group' => 'board', 'target' => '{group: 그룹ID}', 'input' => '{board_slug, board_name, 설정?}', 'summary' => '게시판을 만든다. 첫 안내 글은 넣지 않는다.'],
+        'board.update' => ['group' => 'board', 'target' => '{board: 게시판ID}', 'input' => '{board_name?, group_id?, *_level?, board_skin?, ...}', 'summary' => '게시판 설정을 고친다. 삭제는 없다.'],
+    ];
+
+    /** 오류 코드 → HTTP 상태. */
+    public static function httpStatus(string $errorCode): int
+    {
+        return match ($errorCode) {
+            SiteEditErrorCode::CHANGE_SET_NOT_FOUND => 404,
+            SiteEditErrorCode::PERMISSION_DENIED => 403,
+            SiteEditErrorCode::CHANGE_SET_STATE_INVALID,
+            SiteEditErrorCode::RESOURCE_REVISION_CONFLICT,
+            SiteEditErrorCode::RESTORE_RESOURCE_CHANGED => 409,
+            SiteEditErrorCode::RESTORE_EXPIRED => 410,
+            SiteEditErrorCode::TOOL_HANDLER_CONFLICT => 500,
+            default => 422,
+        };
+    }
+}

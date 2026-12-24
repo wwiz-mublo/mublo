@@ -16,6 +16,7 @@
 | [확장 포인트](hook-points.md) | Plugin/Package가 개입할 수 있는 모든 지점 |
 | [AI 확장 API](ai-extension-api.md) | `Mublo\Contract\AI` 시그니처, 신뢰 경계, 사용 예제 |
 | [Front 스킨 데이터 계약](front-view-data-contract.md) | `$mublo` 공통 데이터, 화면 payload, 블록 캐시 규칙 |
+| [사이트 편집 프로토콜](site-editor-protocol.md) | 외부 편집 앱용 `/api/v1/site-editor/` 주소·변경안 형식·오류 코드 |
 
 안정 API의 범위와 변경 규칙은 [호환성 정책](../compatibility-policy.md)을 따른다.
 
