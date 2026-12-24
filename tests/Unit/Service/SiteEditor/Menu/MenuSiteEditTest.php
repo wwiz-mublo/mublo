@@ -12,6 +12,8 @@ use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
+use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
 use Mublo\Service\SiteEditor\SiteEditActor;
 use Mublo\Service\SiteEditor\SiteEditEngine;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
@@ -21,6 +23,7 @@ use Tests\Unit\Service\SiteEditor\Fixture\SiteEditSqlite;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteBlockStore;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteMenuStore;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteMutationRecorder;
+use Tests\Unit\Service\SiteEditor\Fixture\SqliteSiteSettings;
 
 /** menu.* 도구를 엔진과 실제 트랜잭션(SQLite)으로 확인한다. */
 final class MenuSiteEditTest extends TestCase
@@ -45,7 +48,9 @@ final class MenuSiteEditTest extends TestCase
             new BlockOperationHandler($blocks, new BlockColumnBuilder()),
             new BlockResourceRestoreHandler($blocks, $blocks),
             new MenuOperationHandler($this->menus, $this->menus, $this->menus),
-            new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus)
+            new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),
+            new SiteConfigOperationHandler($settings = new SqliteSiteSettings($this->db)),
+            new SiteConfigResourceRestoreHandler($settings)
         ), $this->recorder);
         $this->operator = SiteEditActor::admin(3, false);
 

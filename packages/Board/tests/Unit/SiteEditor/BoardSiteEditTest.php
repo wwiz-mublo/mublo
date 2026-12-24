@@ -1,0 +1,129 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Board\Unit\SiteEditor;
+
+use Mublo\Contract\Site\SiteMutationContext;
+use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Packages\Board\SiteEditor\BoardSiteEditHandler;
+use Mublo\Packages\Board\SiteEditor\BoardSiteEditRestoreHandler;
+use Mublo\Service\SiteEditor\SiteEditActor;
+use Mublo\Service\SiteEditor\SiteEditErrorCode;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
+use Tests\Unit\Service\SiteEditor\Fixture\SiteEditSqlite;
+
+/** Board 가 ContractRegistry 로 더한 게시판 도구를 엔진과 실제 트랜잭션(SQLite)으로 확인한다. */
+final class BoardSiteEditTest extends TestCase
+{
+    private const DOMAIN = 7;
+
+    private SqliteBoardStore $boards;
+    private SiteEditHarness $site;
+    private SiteEditActor $operator;
+    private int $communityGroup;
+    private int $notice;
+
+    protected function setUp(): void
+    {
+        $db = SiteEditSqlite::create();
+        $this->boards = new SqliteBoardStore($db);
+        $registry = new ContractRegistry();
+        $registry->register(SiteEditorOperationHandlerInterface::class, 'board', fn () => new BoardSiteEditHandler($this->boards, $this->boards, $this->boards, ['basic', 'gallery']));
+        $registry->register(SiteEditorResourceRestoreHandlerInterface::class, 'board', fn () => new BoardSiteEditRestoreHandler($this->boards, $this->boards, $this->boards));
+        $this->site = new SiteEditHarness($registry, $db);
+        $this->operator = SiteEditActor::admin(3, false);
+
+        $this->communityGroup = (int) $this->boards->ensureGroup(self::DOMAIN, 'community', ['group_name' => '커뮤니티'])->get('group_id');
+        $this->notice = (int) $this->boards->ensureBoard(self::DOMAIN, 'notice', ['group_slug' => 'community', 'board_name' => '공지사항', 'placeholder_posts' => []])->get('board_id');
+    }
+
+    public function testAddGroupAndBoardThenUpdateAndRestoreEverything(): void
+    {
+        $noticeBefore = $this->boards->getBoard(self::DOMAIN, $this->notice)?->values;
+
+        $id = $this->site->engine->validate(self::DOMAIN, SiteEditHarness::plan([
+            SiteEditHarness::op('op_01', 'board_group.add', [], ['group_slug' => 'gallery', 'group_name' => '갤러리']),
+            SiteEditHarness::op('op_02', 'board.add', ['group' => ['$ref' => 'op_01.result.group_id']], [
+                'board_slug' => 'photos', 'board_name' => '사진', 'board_skin' => 'gallery', 'write_level' => 2,
+            ]),
+            SiteEditHarness::op('op_03', 'board.update', ['board' => $this->notice], [
+                'board_name' => '알림', 'group_id' => ['$ref' => 'op_01.result.group_id'], 'use_comment' => false,
+            ]),
+        ]), $this->operator)['change_set_id'];
+
+        $preview = $this->site->engine->preview(self::DOMAIN, $id, $this->operator);
+        $this->assertNull($this->boards->findBoardBySlug(self::DOMAIN, 'photos'), '미리보기는 롤백된다');
+        $state = $this->site->engine->previewState(self::DOMAIN, $preview['preview_token'])['state']['resources'];
+        $this->assertSame('알림', $state['board:' . $this->notice]['after']['values']['board_name']);
+        $this->assertSame('/board/photos', $preview['results']['op_02']['url']);
+
+        $applied = $this->site->engine->apply(self::DOMAIN, $id, $this->operator);
+        $photos = $this->boards->findBoardBySlug(self::DOMAIN, 'photos');
+        $gallery = $this->boards->findGroupBySlug(self::DOMAIN, 'gallery');
+        $this->assertNotNull($photos);
+        $this->assertNotNull($gallery);
+        $this->assertSame([$gallery->groupId, 'gallery', 2, 0], [$photos->groupId, $photos->values['board_skin'], $photos->values['write_level'], $photos->articleCount], '편집기로 만든 게시판에는 첫 글이 없다');
+        $this->assertSame($photos->boardId, $applied['results']['op_02']['board_id']);
+        $notice = $this->boards->getBoard(self::DOMAIN, $this->notice);
+        $this->assertSame(['알림', $gallery->groupId, false], [$notice?->name, $notice?->groupId, $notice?->values['use_comment']]);
+
+        $this->site->engine->restore(self::DOMAIN, $id, $this->operator);
+
+        $this->assertNull($this->boards->findBoardBySlug(self::DOMAIN, 'photos'));
+        $this->assertNull($this->boards->findGroupBySlug(self::DOMAIN, 'gallery'), '게시판을 먼저 되돌린 뒤 빈 그룹을 지운다');
+        $this->assertEquals($noticeBefore, $this->boards->getBoard(self::DOMAIN, $this->notice)?->values);
+    }
+
+    public function testRestoreKeepsABoardThatGotPosts(): void
+    {
+        $id = $this->site->applied(self::DOMAIN, [
+            SiteEditHarness::op('op_01', 'board.add', ['group' => $this->communityGroup], ['board_slug' => 'qna', 'board_name' => '묻고 답하기']),
+        ], $this->operator);
+        $qna = $this->boards->findBoardBySlug(self::DOMAIN, 'qna');
+        $this->assertNotNull($qna);
+        $this->boards->addArticle($qna->boardId);
+
+        SiteEditHarness::assertRejected(
+            SiteEditErrorCode::RESTORE_RESOURCE_CHANGED,
+            fn () => $this->site->engine->restore(self::DOMAIN, $id, $this->operator)
+        );
+        $this->assertNotNull($this->boards->findBoardBySlug(self::DOMAIN, 'qna'));
+    }
+
+    public function testRestoreIsRejectedWhenTheBoardWasEditedAfterApply(): void
+    {
+        $id = $this->site->applied(self::DOMAIN, [
+            SiteEditHarness::op('op_01', 'board.update', ['board' => $this->notice], ['per_page' => 10]),
+        ], $this->operator);
+        $this->site->db->transaction(function (): void {
+            $context = SiteMutationContext::create(self::DOMAIN, SiteMutationContext::SOURCE_ADMIN);
+            $this->boards->updateBoard(self::DOMAIN, $this->notice, ['board_name' => '운영자 수정'], $context);
+            $this->site->recorder->record($context);
+        });
+
+        SiteEditHarness::assertRejected(
+            SiteEditErrorCode::RESTORE_RESOURCE_CHANGED,
+            fn () => $this->site->engine->restore(self::DOMAIN, $id, $this->operator)
+        );
+    }
+
+    public function testInvalidBoardOperationsAreRejectedAtValidation(): void
+    {
+        $reject = fn (string $code, string $tool, array $target, array $input) => SiteEditHarness::assertRejected(
+            $code,
+            fn () => $this->site->engine->validate(self::DOMAIN, SiteEditHarness::plan([SiteEditHarness::op('op_01', $tool, $target, $input)]), $this->operator)
+        );
+
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'board.add', ['group' => $this->communityGroup], ['board_slug' => 'notice', 'board_name' => '중복']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'board.add', ['group' => $this->communityGroup], ['board_slug' => 'Bad Slug', 'board_name' => 'x']);
+        $reject(SiteEditErrorCode::TARGET_NOT_FOUND, 'board.add', ['group' => 999], ['board_slug' => 'free', 'board_name' => '자유']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'board.update', ['board' => $this->notice], ['is_secret_board' => true]);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'board.update', ['board' => $this->notice], ['board_skin' => 'no-such-skin']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'board.update', ['board' => $this->notice], ['write_level' => '0']);
+        $reject(SiteEditErrorCode::TARGET_NOT_FOUND, 'board.update', ['board' => 999], ['board_name' => 'x']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'board_group.add', [], ['group_slug' => 'community', 'group_name' => '중복']);
+    }
+}

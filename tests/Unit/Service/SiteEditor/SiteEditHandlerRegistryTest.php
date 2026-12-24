@@ -13,12 +13,15 @@ use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
+use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use Mublo\Service\SiteEditor\SiteEditHandlerRegistry;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditSqlite;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteBlockStore;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteMenuStore;
+use Tests\Unit\Service\SiteEditor\Fixture\SqliteSiteSettings;
 
 final class SiteEditHandlerRegistryTest extends TestCase
 {
@@ -46,7 +49,7 @@ final class SiteEditHandlerRegistryTest extends TestCase
         $registry->register(SiteEditorOperationHandlerInterface::class, 'b', $this->handler('board.update', 5));
 
         $this->assertCode(SiteEditErrorCode::TOOL_HANDLER_CONFLICT, fn () => $this->registry($registry)->handlerFor('board.update', [], $this->context));
-        $this->assertCode(SiteEditErrorCode::TOOL_NOT_SUPPORTED, fn () => $this->registry($registry)->handlerFor('theme.apply', [], $this->context));
+        $this->assertCode(SiteEditErrorCode::TOOL_NOT_SUPPORTED, fn () => $this->registry($registry)->handlerFor('page.publish', [], $this->context));
         $this->assertCode(SiteEditErrorCode::TOOL_NOT_SUPPORTED, fn () => $this->registry($registry)->restoreHandlerFor('board', 'board:1'));
     }
 
@@ -60,6 +63,8 @@ final class SiteEditHandlerRegistryTest extends TestCase
             new BlockResourceRestoreHandler($store, $store),
             new MenuOperationHandler($menus, $menus, $menus),
             new MenuResourceRestoreHandler($menus, $menus, $menus),
+            new SiteConfigOperationHandler($settings = new SqliteSiteSettings($db)),
+            new SiteConfigResourceRestoreHandler($settings),
             $registry
         );
     }

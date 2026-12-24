@@ -1,0 +1,101 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Unit\Service\SiteEditor\Site;
+
+use Mublo\Contract\Site\SiteMutationContext;
+use Mublo\Service\SiteEditor\SiteEditActor;
+use Mublo\Service\SiteEditor\SiteEditErrorCode;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
+
+/** site.update·theme.apply 를 엔진과 실제 트랜잭션(SQLite)으로 확인한다. */
+final class SiteConfigSiteEditTest extends TestCase
+{
+    private const DOMAIN = 7;
+
+    private SiteEditHarness $site;
+    private SiteEditActor $operator;
+
+    protected function setUp(): void
+    {
+        $this->site = new SiteEditHarness();
+        $this->operator = SiteEditActor::admin(3, false);
+        $this->site->settings->seed(self::DOMAIN, 'site', ['site_title' => '옛 이름', 'admin_email' => 'ops@example.com']);
+        $this->site->settings->seed(self::DOMAIN, 'theme', ['admin' => 'basic', 'frame' => 'retro']);
+    }
+
+    public function testPreviewKeepsSettingsAndApplyThenRestoreReturnsTheSameScreen(): void
+    {
+        $siteBefore = $this->site->settings->getSiteConfig(self::DOMAIN);
+        $themeBefore = $this->site->settings->getThemeConfig(self::DOMAIN);
+        $plan = SiteEditHarness::plan([
+            SiteEditHarness::op('op_01', 'site.update', [], ['site_title' => '새 이름', 'primary_color' => '#1E40AF', 'layout_type' => 'left-sidebar']),
+            SiteEditHarness::op('op_02', 'theme.apply', [], ['frame' => 'basic']),
+            SiteEditHarness::op('op_03', 'site.update', [], ['site_subtitle' => '부제']),
+        ]);
+
+        $id = $this->site->engine->validate(self::DOMAIN, $plan, $this->operator)['change_set_id'];
+        $preview = $this->site->engine->preview(self::DOMAIN, $id, $this->operator);
+        $this->assertSame('옛 이름', $this->site->settings->getSiteConfig(self::DOMAIN)['site_title']);
+        $state = $this->site->engine->previewState(self::DOMAIN, $preview['preview_token'])['state']['resources'];
+        $this->assertSame('새 이름', $state['config:site']['after']['values']['site_title']);
+        $this->assertSame('부제', $state['config:site']['after']['values']['site_subtitle']);
+        $this->assertSame('basic', $state['config:theme']['after']['values']['frame']);
+
+        $this->site->engine->apply(self::DOMAIN, $id, $this->operator);
+        $site = $this->site->settings->getSiteConfig(self::DOMAIN);
+        $this->assertSame(['새 이름', '부제', '#1E40AF', 'left-sidebar'], [$site['site_title'], $site['site_subtitle'], $site['primary_color'], $site['layout_type']]);
+        $this->assertSame('basic', $this->site->settings->getThemeConfig(self::DOMAIN)['frame']);
+
+        $this->site->engine->restore(self::DOMAIN, $id, $this->operator);
+
+        $this->assertEquals($siteBefore + ['primary_color' => null], $this->site->settings->getSiteConfig(self::DOMAIN));
+        $this->assertSame($themeBefore, $this->site->settings->getThemeConfig(self::DOMAIN));
+        $this->assertSame('ops@example.com', $this->site->settings->stored(self::DOMAIN, 'site')['admin_email'], '도구가 열지 않은 키는 그대로다');
+    }
+
+    public function testOnlyAppearanceKeysAndSafeValuesAreAccepted(): void
+    {
+        $reject = fn (string $code, string $tool, array $input) => SiteEditHarness::assertRejected($code, fn () => $this->site->engine->validate(
+            self::DOMAIN,
+            SiteEditHarness::plan([SiteEditHarness::op('op_01', $tool, [], $input)]),
+            $this->operator
+        ));
+
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'site.update', ['admin_email' => 'x@example.com']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'site.update', ['primary_color' => 'red;}body{display:none']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'site.update', ['layout_type' => 'grid']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'theme.apply', ['admin' => 'basic']);
+        $reject(SiteEditErrorCode::OPERATION_INVALID, 'theme.apply', ['frame' => '../basic']);
+        $reject(SiteEditErrorCode::TARGET_NOT_FOUND, 'theme.apply', ['frame' => 'no-such-skin']);
+        $reject(SiteEditErrorCode::PERMISSION_DENIED, 'theme.apply', ['frame' => 'super_basic']);
+    }
+
+    public function testRestoreIsRejectedWhenTheSettingsChangedAfterApply(): void
+    {
+        $id = $this->site->applied(self::DOMAIN, [SiteEditHarness::op('op_01', 'site.update', [], ['site_title' => '새 이름'])], $this->operator);
+        $this->site->db->transaction(function (): void {
+            $context = SiteMutationContext::create(self::DOMAIN, SiteMutationContext::SOURCE_ADMIN);
+            $this->site->settings->updateSiteConfig(self::DOMAIN, ['admin_email' => 'new@example.com'], $context);
+            $this->site->recorder->record($context);
+        });
+
+        SiteEditHarness::assertRejected(
+            SiteEditErrorCode::RESTORE_RESOURCE_CHANGED,
+            fn () => $this->site->engine->restore(self::DOMAIN, $id, $this->operator)
+        );
+        $this->assertSame('새 이름', $this->site->settings->getSiteConfig(self::DOMAIN)['site_title']);
+    }
+
+    public function testUnchangedValuesAreNotRestored(): void
+    {
+        $id = $this->site->applied(self::DOMAIN, [SiteEditHarness::op('op_01', 'site.update', [], ['site_title' => '옛 이름'])], $this->operator);
+        // 다른 경로가 고친 값 — 이 묶음은 실제로 바꾼 것이 없으므로 되돌리기가 이것을 덮지 않는다.
+        $this->site->settings->seed(self::DOMAIN, 'site', ['site_title' => '운영자 이름']);
+
+        $this->site->engine->restore(self::DOMAIN, $id, $this->operator);
+
+        $this->assertSame('운영자 이름', $this->site->settings->getSiteConfig(self::DOMAIN)['site_title']);
+    }
+}
