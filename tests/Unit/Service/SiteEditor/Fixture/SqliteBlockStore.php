@@ -53,6 +53,8 @@ final class SqliteBlockStore implements BlockMutationInterface, BlockRestoreInte
 
     public function createRow(int $domainId, array $row, array $columns, ?SiteMutationContext $mutationContext = null): Result
     {
+        // 실제 저장 경로(BlockRowService 폼 정규화)처럼 빠진 불린은 0 이다
+        $row += ['is_active' => 0, 'dismissible' => 0];
         return $this->create($domainId, $row, $columns, false, $mutationContext);
     }
 
@@ -219,7 +221,8 @@ final class SqliteBlockStore implements BlockMutationInterface, BlockRestoreInte
     {
         return isset($slot['page_id'])
             ? ['page_id' => (int) $slot['page_id'], 'position' => null, 'position_menu' => null]
-            : ['page_id' => null, 'position' => (string) $slot['position'], 'position_menu' => $slot['menu'] ?? null];
+            // 실제 저장 경로처럼 index(메인 화면 본문)는 메뉴 범위를 비운다
+            : ['page_id' => null, 'position' => (string) $slot['position'], 'position_menu' => $slot['position'] === 'index' ? null : ($slot['menu'] ?? null)];
     }
 
     /** @param array<string,mixed> $slot @return list<BlockRowSnapshot> */

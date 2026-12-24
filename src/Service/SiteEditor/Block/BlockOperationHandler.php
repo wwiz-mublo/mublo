@@ -176,8 +176,9 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
         foreach (array_values($specs) as $index => $spec) {
             $columns[] = $this->columns->build($domainId, $scopeKey . ':' . $index, $spec, $index, count($specs));
         }
-        // 칸 수와 자리는 변경안의 row 값보다 우선한다.
-        $row = ['column_count' => count($columns)] + $slot->rowFields() + $this->rowPatch($input['row'] ?? []);
+        // 칸 수와 자리는 변경안의 row 값보다 우선한다. 저장 경로의 폼 정규화는 빠진 불린을 0 으로
+        // 채우므로, 변경안이 말하지 않으면 보이는 행(is_active 1)으로 만든다.
+        $row = ['column_count' => count($columns)] + $slot->rowFields() + $this->rowPatch($input['row'] ?? []) + ['is_active' => 1];
         $rowId = $this->createdRowId($this->blocks->createRow($domainId, $row, $columns, $mutation));
         $this->place($domainId, $mutation, $slot, $rowId, $input['place'] ?? null);
 

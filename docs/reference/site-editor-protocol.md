@@ -94,7 +94,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `board.update` | `{board: 게시판ID}` | `{board_name?, board_description?, group_id?, list_level?, read_level?, write_level?, …, board_skin?, per_page?, use_comment?, is_active?}` |
 
 **블록 자리(slot)** — `{"position": "index"}`, `{"position": "left", "menu": "community"}`, `{"page_id": 12}`.
-`menu` 가 `__index__` 이면 메인 화면 전용 자리다. 위치 이름은 `snapshot.blocks.positions` 에 있다.
+`menu` 가 `__index__` 이면 메인 화면 전용 자리다. `index`(메인 화면 본문)는 메뉴 범위가 없어 `menu` 를 주어도 버린다. 위치 이름은 `snapshot.blocks.positions` 에 있다.
+`row.is_active` 를 주지 않은 새 행은 보이는 행으로 만든다.
 
 **순서(place)** — `{"before": 행ID}`, `{"after": 행ID}`, `{"index": 0}`. 없으면 자리의 끝. 메뉴도 같다(배치ID 기준).
 

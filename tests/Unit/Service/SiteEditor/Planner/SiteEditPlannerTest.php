@@ -1,0 +1,226 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Unit\Service\SiteEditor\Planner;
+
+use Mublo\Contract\AI\AiGatewayInterface;
+use Mublo\Contract\AI\AiRequest;
+use Mublo\Contract\AI\AiResponse;
+use Mublo\Contract\Block\BlockPageQueryInterface;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Entity\Block\BlockPage;
+use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
+use Mublo\Service\SiteEditor\Planner\SiteEditPlanner;
+use Mublo\Service\SiteEditor\Planner\SiteEditPromptBuilder;
+use Mublo\Service\SiteEditor\SiteEditActor;
+use Mublo\Service\SiteEditor\SiteEditErrorCode;
+use Mublo\Service\SiteEditor\SiteSnapshotBuilder;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
+
+/** 웹 AI 입력창 — 스냅샷 축약·응답 스키마, AI 응답 → 엔진 검증·미리보기. */
+final class SiteEditPlannerTest extends TestCase
+{
+    private const DOMAIN = 7;
+
+    private SiteEditHarness $site;
+    private SiteEditActor $operator;
+    /** @var list<array<string,mixed>> AI 가 돌려줄 응답(차례로) */
+    private array $answers = [];
+    /** @var list<AiRequest> */
+    private array $requests = [];
+    private bool $aiReady = true;
+    private int $mainRow;
+    private string $community;
+
+    protected function setUp(): void
+    {
+        $this->site = new SiteEditHarness();
+        $this->operator = SiteEditActor::admin(3, false);
+        $this->site->settings->seed(self::DOMAIN, 'site', ['site_title' => '옛 이름']);
+        $this->site->settings->seed(self::DOMAIN, 'theme', ['frame' => 'basic']);
+        $this->mainRow = $this->site->blocks->seed(self::DOMAIN, ['position' => 'contenthead', 'menu' => '__index__'], '메인 소개');
+        $this->community = $this->site->menus->seed(self::DOMAIN, '커뮤니티')['menu_code'];
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'contenthead', 'menu' => $this->community], '커뮤니티 전용');
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'topbar'], '전역 공지');
+    }
+
+    public function testPlanIsValidatedAndPreviewedWithoutTouchingTheSite(): void
+    {
+        $this->answers[] = $this->answer([
+            ['op_id' => 'op_01', 'tool' => 'site.update', 'note' => '사이트 이름 변경', 'target_json' => '{}', 'input_json' => '{"site_title":"새 이름"}'],
+            ['op_id' => 'op_02', 'tool' => 'block.toggle', 'note' => '소개 숨김', 'target_json' => '{"row":' . $this->mainRow . '}', 'input_json' => '{"active":false}'],
+        ]);
+
+        $result = $this->planner()->plan(self::DOMAIN, $this->operator, '이름 바꾸고 소개 숨겨줘', 'screen:main');
+
+        $this->assertNotNull($result['change_set_id']);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', (string) $result['preview_token']);
+        $this->assertSame(['사이트 이름 변경', '소개 숨김'], array_column($result['operations'], 'note'));
+        $this->assertSame('previewed', $this->site->engine->changeSet(self::DOMAIN, $result['change_set_id'])['status']);
+        $this->assertSame('옛 이름', $this->site->settings->getSiteConfig(self::DOMAIN)['site_title'], '적용 전에는 사이트가 그대로입니다.');
+        $this->assertSame('admin', $this->site->engine->changeSet(self::DOMAIN, $result['change_set_id'])['source']);
+    }
+
+    public function testPromptFocusesOnTheEditingScreenAndFitsTheGatewayLimit(): void
+    {
+        $this->answers[] = $this->answer([]);
+        $this->planner()->plan(self::DOMAIN, $this->operator, '정리해줘', 'screen:main');
+        $user = $this->requests[0]->getUserPrompt();
+
+        $this->assertStringContainsString('메인 소개', $user);
+        $this->assertStringContainsString('전역 공지', $user, '전역 자리는 모든 화면에 보입니다.');
+        $this->assertStringNotContainsString('커뮤니티 전용', $user, '다른 메뉴 화면의 행은 싣지 않습니다.');
+        $this->assertLessThanOrEqual(SiteEditPromptBuilder::PROMPT_BUDGET, mb_strlen($this->requests[0]->getSystemPrompt() . $user));
+
+        $this->answers[] = $this->answer([]);
+        $this->planner()->plan(self::DOMAIN, $this->operator, '정리해줘', 'menu:' . $this->community);
+        $this->assertStringContainsString('커뮤니티 전용', $this->requests[1]->getUserPrompt());
+        $this->assertStringNotContainsString('메인 소개', $this->requests[1]->getUserPrompt());
+    }
+
+    public function testLargeHtmlIsTruncatedAndMarkedSoTheAiDoesNotRewriteIt(): void
+    {
+        $big = '<section>' . str_repeat('<p>긴 문단입니다.</p>', 1500) . '</section>';
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'index', 'menu' => '__index__'], '큰 블록', [
+            ['content_type' => 'html', 'content_config' => ['html' => $big, 'css' => '']],
+        ]);
+        $this->answers[] = $this->answer([]);
+
+        $this->planner()->plan(self::DOMAIN, $this->operator, '정리해줘', 'screen:main');
+
+        $prompt = $this->requests[0];
+        $this->assertStringContainsString('"html_truncated":true', $prompt->getUserPrompt());
+        $this->assertLessThanOrEqual(SiteEditPromptBuilder::PROMPT_BUDGET, mb_strlen($prompt->getSystemPrompt() . $prompt->getUserPrompt()));
+    }
+
+    public function testResponseSchemaIsStrictAndListsOnlyAvailableTools(): void
+    {
+        $this->answers[] = $this->answer([]);
+        $this->planner()->plan(self::DOMAIN, $this->operator, '정리해줘', '');
+        $schema = $this->requests[0]->getResponseSchema();
+
+        $item = $schema['properties']['operations']['items'];
+        foreach ([$schema, $item] as $object) {
+            $this->assertFalse($object['additionalProperties']);
+            $this->assertSame(array_keys($object['properties']), $object['required'], '엄격 모드는 모든 키를 required 로 요구합니다.');
+        }
+        $this->assertContains('block.add', $item['properties']['tool']['enum']);
+        $this->assertNotContains('board.add', $item['properties']['tool']['enum'], 'Board 가 없으면 게시판 도구도 없습니다.');
+    }
+
+    public function testNoOperationsMeansNoChangeSet(): void
+    {
+        $this->answers[] = $this->answer([], '이미 원하시는 상태입니다.');
+
+        $result = $this->planner()->plan(self::DOMAIN, $this->operator, '그대로 둬', 'screen:main');
+
+        $this->assertNull($result['change_set_id']);
+        $this->assertSame('이미 원하시는 상태입니다.', $result['reply']);
+        $this->assertSame([], $this->site->engine->history(self::DOMAIN));
+    }
+
+    public function testUnreadableOrRejectedPlansAreNotRetried(): void
+    {
+        $this->answers[] = $this->answer([['op_id' => 'op_01', 'tool' => 'site.update', 'note' => '', 'target_json' => '{}', 'input_json' => '{site_title:']]);
+        SiteEditHarness::assertRejected(SiteEditErrorCode::PLAN_SCHEMA_INVALID, fn () => $this->planner()->plan(self::DOMAIN, $this->operator, '이름', ''));
+
+        $this->answers[] = $this->answer([['op_id' => 'op_01', 'tool' => 'block.toggle', 'note' => '', 'target_json' => '{"row":999}', 'input_json' => '{"active":false}']]);
+        SiteEditHarness::assertRejected(SiteEditErrorCode::TARGET_NOT_FOUND, fn () => $this->planner()->plan(self::DOMAIN, $this->operator, '숨겨', ''));
+
+        $this->assertCount(2, $this->requests, '거절돼도 AI 를 다시 부르지 않습니다(운영자 토큰).');
+    }
+
+    public function testWithoutAiSettingsNothingIsCalled(): void
+    {
+        $this->aiReady = false;
+
+        try {
+            $this->planner()->plan(self::DOMAIN, $this->operator, '이름', '');
+            $this->fail('AI 설정이 없으면 거절해야 합니다.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('AI 설정', $e->getMessage());
+        }
+        $this->assertSame([], $this->requests);
+        $this->assertFalse($this->planner()->isAvailable(self::DOMAIN));
+    }
+
+    public function testRequestLengthIsLimited(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->planner()->plan(self::DOMAIN, $this->operator, str_repeat('가', SiteEditPromptBuilder::MAX_REQUEST_LENGTH + 1), '');
+    }
+
+    public function testFocusIdsMapToScreens(): void
+    {
+        $this->assertSame(['label' => '메인 화면', 'menu' => '__index__', 'page_id' => null], SiteEditPromptBuilder::focus('screen:main'));
+        $this->assertSame('community', SiteEditPromptBuilder::focus('menu:community')['menu']);
+        $this->assertSame(12, SiteEditPromptBuilder::focus('page:12')['page_id']);
+        $this->assertSame('__index__', SiteEditPromptBuilder::focus('menu:../../x')['menu'], '모르는 값은 메인 화면으로 봅니다.');
+    }
+
+    /**
+     * @param list<array<string,string>> $operations
+     * @return array<string,mixed>
+     */
+    private function answer(array $operations, string $reply = '바꿨습니다.'): array
+    {
+        return ['reply' => $reply, 'summary' => 'AI 편집', 'operations' => $operations];
+    }
+
+    private function planner(): SiteEditPlanner
+    {
+        $gateway = new class ($this) implements AiGatewayInterface {
+            public function __construct(private readonly SiteEditPlannerTest $test)
+            {
+            }
+
+            public function isAvailable(int $domainId): bool
+            {
+                return $this->test->aiReady();
+            }
+
+            public function generate(int $domainId, AiRequest $request): AiResponse
+            {
+                return new AiResponse($this->test->answerFor($request), 'fake', 'fake-model');
+            }
+        };
+        $pages = new class implements BlockPageQueryInterface {
+            public function listByDomain(int $domainId): array
+            {
+                return [];
+            }
+
+            public function findActiveByCode(int $domainId, string $pageCode): ?BlockPage
+            {
+                return null;
+            }
+        };
+        $snapshots = new SiteSnapshotBuilder(
+            $this->site->engine,
+            $this->site->settings,
+            $this->site->blocks,
+            $pages,
+            $this->site->menus,
+            new BlockColumnBuilder(SiteEditHarness::passThroughHtml()),
+            new ContractRegistry()
+        );
+        return new SiteEditPlanner($gateway, $snapshots, new SiteEditPromptBuilder(), $this->site->engine);
+    }
+
+    /** @internal 가짜 게이트웨이용 */
+    public function aiReady(): bool
+    {
+        return $this->aiReady;
+    }
+
+    /**
+     * @internal 가짜 게이트웨이용
+     * @return array<string,mixed>
+     */
+    public function answerFor(AiRequest $request): array
+    {
+        $this->requests[] = $request;
+        return array_shift($this->answers) ?? $this->answer([]);
+    }
+}

@@ -1,0 +1,128 @@
+<?php
+declare(strict_types=1);
+
+namespace Mublo\Service\SiteEditor\Planner;
+
+use Mublo\Contract\AI\AiGatewayInterface;
+use Mublo\Contract\AI\AiRequest;
+use Mublo\Service\SiteEditor\SiteEditActor;
+use Mublo\Service\SiteEditor\SiteEditEngine;
+use Mublo\Service\SiteEditor\SiteEditErrorCode;
+use Mublo\Service\SiteEditor\SiteEditRejection;
+use Mublo\Service\SiteEditor\SiteSnapshotBuilder;
+
+/**
+ * 웹 관리자 AI 입력창 — 운영자 요청을 사이트의 AI 설정(운영자 자신의 API 키)으로 변경안으로 만들고,
+ * 엔진으로 검증·미리보기까지 한다. 적용은 운영자가 미리보기를 보고 따로 누른다.
+ *
+ * 엔진은 AI 를 모른다. 이 클래스는 외부 편집 앱과 같은 자리에 있는 엔진의 사용자다.
+ * 거절된 변경안을 AI 에 다시 보내 고치게 하지 않는다 — 요청마다 운영자의 토큰이 들기 때문이다.
+ *
+ * @internal
+ */
+final class SiteEditPlanner
+{
+    public function __construct(
+        private readonly AiGatewayInterface $ai,
+        private readonly SiteSnapshotBuilder $snapshots,
+        private readonly SiteEditPromptBuilder $prompts,
+        private readonly SiteEditEngine $engine
+    ) {
+    }
+
+    public function isAvailable(int $domainId): bool
+    {
+        return $this->ai->isAvailable($domainId);
+    }
+
+    /**
+     * @return array{
+     *     reply:string, summary:string, change_set_id:?string, operations:list<array{op_id:string,tool:string,note:string}>,
+     *     preview_token:?string, expires_at:?string, warnings:list<string>, model:string
+     * }
+     * @throws \InvalidArgumentException 요청·화면이 상한을 넘음
+     * @throws \RuntimeException AI 설정이 없거나 AI 호출 실패
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException 변경안이 거절됨
+     */
+    public function plan(int $domainId, SiteEditActor $actor, string $request, string $focus): array
+    {
+        if (!$this->ai->isAvailable($domainId)) {
+            throw new \RuntimeException('AI 설정에서 API 키를 등록하고 기능을 켜 주세요.');
+        }
+        $prompt = $this->prompts->build($this->snapshots->build($domainId, $actor), $request, $focus);
+        $response = $this->ai->generate($domainId, new AiRequest($prompt['system'], $prompt['user'], $prompt['schema']));
+        $answer = $response->getData();
+
+        $reply = trim((string) ($answer['reply'] ?? ''));
+        $summary = mb_substr(trim((string) ($answer['summary'] ?? '')), 0, 200);
+        $operations = [];
+        $notes = [];
+        foreach (is_array($answer['operations'] ?? null) ? $answer['operations'] : [] as $index => $operation) {
+            if (!is_array($operation)) {
+                throw self::unreadable($index);
+            }
+            $opId = (string) ($operation['op_id'] ?? '');
+            $operations[] = [
+                'op_id' => $opId,
+                'tool' => (string) ($operation['tool'] ?? ''),
+                'target' => self::object($operation['target_json'] ?? null, $index),
+                'input' => self::object($operation['input_json'] ?? null, $index),
+            ];
+            $notes[] = ['op_id' => $opId, 'tool' => (string) ($operation['tool'] ?? ''), 'note' => mb_substr(trim((string) ($operation['note'] ?? '')), 0, 200)];
+        }
+
+        $result = [
+            'reply' => $reply,
+            'summary' => $summary,
+            'change_set_id' => null,
+            'operations' => $notes,
+            'preview_token' => null,
+            'expires_at' => null,
+            'warnings' => [],
+            'model' => $response->getModel(),
+        ];
+        if ($operations === []) {
+            return $result; // AI 가 바꿀 것이 없다고 답했다 — 묶음을 만들지 않는다
+        }
+
+        $validated = $this->engine->validate($domainId, [
+            'schema_version' => 1,
+            'summary' => $summary,
+            'operations' => $operations,
+        ], $actor);
+        $preview = $this->engine->preview($domainId, $validated['change_set_id'], $actor);
+
+        return [
+            'change_set_id' => $validated['change_set_id'],
+            'preview_token' => $preview['preview_token'],
+            'expires_at' => $preview['expires_at'],
+            'warnings' => $preview['warnings'],
+        ] + $result;
+    }
+
+    /** @return array<string, mixed> */
+    private static function object(mixed $json, int $index): array
+    {
+        if (!is_string($json)) {
+            throw self::unreadable($index);
+        }
+        $json = trim($json);
+        if ($json === '') {
+            return [];
+        }
+        try {
+            $value = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw self::unreadable($index);
+        }
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            throw self::unreadable($index);
+        }
+        return $value;
+    }
+
+    private static function unreadable(int $index): \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+    {
+        return SiteEditRejection::of(SiteEditErrorCode::PLAN_SCHEMA_INVALID, 'AI 응답의 ' . ($index + 1) . '번째 작업을 읽지 못했습니다. 다시 요청해 주세요.');
+    }
+}

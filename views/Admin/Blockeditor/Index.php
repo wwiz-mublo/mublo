@@ -13,6 +13,7 @@
  * @var array $skinLists       타입별 스킨 목록
  * @var bool  $canEditInclude  Include(서버 실행) 편집 가능 여부 — raw JS 는 편집 신뢰 전원 허용
  * @var string $returnUrl      에디터 진입 직전의 안전한 관리자 내부 경로
+ * @var bool  $siteAiAvailable AI 사이트 편집을 쓸 수 있는지(사이트 AI 설정) — 아니면 버튼·패널을 그리지 않는다
  */
 ?>
 <?php /* HTML 콘텐츠 모달의 비주얼 에디터(BlockHtmlEditor)는 도메인 에디터
@@ -32,6 +33,11 @@
     <span class="bke-brand"><i class="bi bi-easel2"></i>블록 에디터</span>
     <span class="bke-context-chip" id="bkeContextChip" style="display:none;"></span>
     <div class="bke-topbar__spacer"></div>
+    <?php if (!empty($siteAiAvailable)): ?>
+    <button type="button" class="bke-btn bke-btn--soft bke-siteai-toggle" id="bkeSiteAiBtn" title="AI 에게 요청해 블록·메뉴·게시판·사이트 설정을 고칩니다">
+        <i class="bi bi-stars"></i> AI 편집
+    </button>
+    <?php endif; ?>
     <div style="position:relative;">
         <button type="button" class="bke-iconbtn" id="bkeKitBtn" title="블록 킷 — 가져오기 · 백업 · 내보내기">
             <i class="bi bi-box-seam"></i>
@@ -79,6 +85,9 @@
             </div>
         </div>
         <div class="bke-stage-empty" id="bkeStageEmpty" style="display:none;"></div>
+        <div class="bke-siteai-banner" id="bkeSiteAiBanner" style="display:none;">
+            <i class="bi bi-eye"></i> AI 변경 미리보기 — 아직 적용되지 않았습니다. 다른 페이지로 이동해도 미리보기가 이어집니다.
+        </div>
     </section>
 
     <!-- 우: 편집 패널 — 제목은 지금 보고 있는 것을 그대로 말한다 (직관적 탐색 원칙, 설계 6.8) -->
@@ -92,6 +101,34 @@
         </div>
     </aside>
 </div>
+
+<?php if (!empty($siteAiAvailable)): ?>
+<!-- AI 사이트 편집 패널: 요청 → 변경안·미리보기 → 적용/취소, 묶음 되돌리기 -->
+<aside class="bke-siteai" id="bkeSiteAi" style="display:none;" aria-label="AI 사이트 편집">
+    <div class="bke-siteai__head">
+        <strong><i class="bi bi-stars"></i> AI 로 사이트 고치기</strong>
+        <a href="/admin/ai-settings" target="_blank" rel="noopener" class="bke-siteai__settings">AI 설정</a>
+        <button type="button" class="bke-iconbtn" id="bkeSiteAiClose" title="닫기"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="bke-siteai__body">
+        <div class="bke-note" id="bkeSiteAiWhere"></div>
+        <textarea class="form-control form-control-sm" id="bkeSiteAiPrompt" rows="4" maxlength="2000"
+                  placeholder="예: 메인 화면 맨 위에 겨울 할인 안내 배너를 넣고, 메뉴에 '이벤트'를 추가해줘"></textarea>
+        <div class="bke-siteai__actions">
+            <button type="button" class="bke-btn bke-btn--primary" id="bkeSiteAiRun"><i class="bi bi-send"></i> 변경안 만들기</button>
+            <span class="bke-siteai__status" id="bkeSiteAiStatus" aria-live="polite"></span>
+        </div>
+        <div class="bke-note">요청할 때마다 사이트의 AI 설정(API 키)으로 한 번 호출합니다. 적용하기 전에는 실제 사이트가 바뀌지 않습니다.</div>
+
+        <div class="bke-siteai__result" id="bkeSiteAiResult" style="display:none;"></div>
+
+        <details class="bke-siteai__history" id="bkeSiteAiHistoryWrap">
+            <summary>최근 변경 묶음</summary>
+            <div id="bkeSiteAiHistory"></div>
+        </details>
+    </div>
+</aside>
+<?php endif; ?>
 
 <!-- 행 편집 모달: 기존 행 폼을 임베드 모드(_embed=1)로 띄운다 -->
 <div class="bke-editmodal" id="bkeEditModal">
@@ -287,3 +324,6 @@ window.MubloBlockEditorConfig = {
    찾고, MubloRequest·BlockHtmlEditor·MubloBlockCapabilities 가 이미 실려 있다고
    가정한다. defer/async 를 붙이면 둘 다 깨진다. */ ?>
 <script src="<?= asset('/assets/js/admin/blockeditor.js') ?>"></script>
+<?php if (!empty($siteAiAvailable)): ?>
+<script src="<?= asset('/assets/js/admin/block-site-ai.js') ?>"></script>
+<?php endif; ?>

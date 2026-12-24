@@ -20,6 +20,7 @@ use Mublo\Contract\Site\ThemeReadSnapshot;
 use Mublo\Core\Context\Context;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Core\Result\Result;
+use Mublo\Enum\Block\BlockPosition;
 
 /**
  * 변경 묶음의 미리보기 최종 상태를 이번 요청의 read overlay 로 등록한다 — 운영 DB 는 건드리지 않는다.
@@ -161,11 +162,14 @@ final class SitePreviewOverlayLoader
         $slots = array_values(array_unique($slots));
 
         foreach ($screens as $position => $changed) {
-            if (array_intersect(array_keys($changed), $slots) === []) {
+            // index(메인 화면 본문)는 메뉴 범위가 없고, 스킨이 메뉴 코드 없이 그린다(BlockHelper::index).
+            $isIndex = (string) $position === BlockPosition::INDEX->value;
+            $positionSlots = $isIndex ? [''] : $slots;
+            if (array_intersect(array_keys($changed), $positionSlots) === []) {
                 continue;
             }
             $rows = [];
-            foreach ($slots as $slot) {
+            foreach ($positionSlots as $slot) {
                 if (array_key_exists($slot, $changed)) {
                     $rows = [...$rows, ...$this->snapshots($domainId, $changed[$slot], $created)];
                 } else {
@@ -174,7 +178,7 @@ final class SitePreviewOverlayLoader
             }
             usort($rows, static fn (BlockRowSnapshot $a, BlockRowSnapshot $b): int =>
                 (int) ($a->row['sort_order'] ?? 0) <=> (int) ($b->row['sort_order'] ?? 0));
-            $errors = [...$errors, ...$this->failure($this->blocks->replacePositionRows($domainId, (string) $position, $menuCode, $isMainScreen, $rows))];
+            $errors = [...$errors, ...$this->failure($this->blocks->replacePositionRows($domainId, (string) $position, $isIndex ? null : $menuCode, $isMainScreen, $rows))];
         }
         return $errors;
     }
