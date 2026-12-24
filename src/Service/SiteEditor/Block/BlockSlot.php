@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Mublo\Service\SiteEditor\Block;
 
 use Mublo\Contract\Block\BlockRowSnapshot;
+use Mublo\Enum\Block\BlockPosition;
 use Mublo\Service\Block\BlockRowService;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use Mublo\Service\SiteEditor\SiteEditRejection;
@@ -14,6 +15,8 @@ use Mublo\Service\SiteEditor\SiteEditRejection;
  *     {"page_id": 12}
  *     {"position": "index"}            // 메인 화면 등 메뉴 범위가 없는 위치
  *     {"position": "left", "menu": "community"}
+ *
+ * index(메인 화면 본문)는 메뉴 범위가 없어 menu 를 주어도 버린다.
  *
  * resourceId() 는 BlockRowService 가 사이트 변경 기록에 쓰는 block_order 자원 ID 와 같아야 한다.
  */
@@ -49,6 +52,11 @@ final readonly class BlockSlot
         }
         if ($menu !== null && (!is_string($menu) || $menu === '' || strlen($menu) > 100)) {
             throw self::invalid();
+        }
+        // index 는 그 자체가 메인 화면 본문이라 메뉴 범위가 없다 — 저장 경로(BlockRowService)도
+        // position_menu 를 비운다. 여기서 맞추지 않으면 정렬 범위가 실제 행과 어긋난다.
+        if ($position === BlockPosition::INDEX->value) {
+            $menu = null;
         }
         return new self(null, $position, $menu);
     }

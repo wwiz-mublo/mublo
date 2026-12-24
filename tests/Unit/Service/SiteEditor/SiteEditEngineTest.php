@@ -109,6 +109,30 @@ final class SiteEditEngineTest extends TestCase
         $this->assertNull($this->engine->previewState(self::DOMAIN, $preview['preview_token']), '적용한 뒤에는 미리보기가 끝난다');
     }
 
+    public function testMainContentSlotIgnoresAMenuScope(): void
+    {
+        // index(메인 화면 본문)는 저장 경로가 position_menu 를 비운다 — 변경안이 menu 를 붙여 와도
+        // 같은 정렬 범위로 다뤄야 끼워 넣기가 실제 행과 어긋나지 않는다.
+        $first = $this->blocks->seed(self::DOMAIN, self::INDEX, 'A');
+        $id = $this->engine->validate(self::DOMAIN, $this->plan([
+            $this->op('op_01', 'block.add', ['slot' => ['position' => 'index', 'menu' => '__index__']], [
+                'row' => ['admin_title' => '맨 위'],
+                'columns' => [$this->htmlColumn('<p>top</p>')],
+                'place' => ['index' => 0],
+            ]),
+        ]), $this->operator)['change_set_id'];
+
+        $preview = $this->engine->preview(self::DOMAIN, $id, $this->operator);
+        $this->assertContains('block_order:screen:index', $preview['resources']);
+        $this->assertNotContains('block_order:screen:index:menu:__index__', $preview['resources']);
+        $this->engine->apply(self::DOMAIN, $id, $this->operator);
+
+        $this->assertSame(['맨 위', 'A'], $this->titles());
+        $rows = $this->blocks->listPositionRows(self::DOMAIN, 'index');
+        $this->assertSame($first, $rows[1]->rowId);
+        $this->assertSame(1, (int) $rows[0]->row['is_active'], 'is_active 를 주지 않은 새 행은 보이는 행이다(저장 경로의 폼 기본값은 0).');
+    }
+
     public function testRestoreUndoesTheWholeChangeSet(): void
     {
         $a = $this->blocks->seed(self::DOMAIN, self::INDEX, 'A');

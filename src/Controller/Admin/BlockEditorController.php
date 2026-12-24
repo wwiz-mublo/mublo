@@ -148,9 +148,22 @@ class BlockEditorController
                 'contentTypes' => $contentTypes,
                 'skinLists' => $this->skinService->getAllSkinLists(),
                 'canEditInclude' => $canEditInclude,
+                'siteAiAvailable' => $this->siteAiAvailable($domainId),
                 // 캔버스가 프론트 토큰 캐스케이드를 재현하는 데 필요한 값 (뷰가 전역으로 노출)
                 'frontPreviewTokens' => FrontPreviewTokensHelper::forContext($context),
             ]);
+    }
+
+    /** AI 사이트 편집 입력창을 보일지 — 사이트 AI 설정(키 등록·사용 켬)이 있을 때만. */
+    private function siteAiAvailable(int $domainId): bool
+    {
+        try {
+            /** @var \Mublo\Service\SiteEditor\Planner\SiteEditPlanner $planner */
+            $planner = $this->container->get(\Mublo\Service\SiteEditor\Planner\SiteEditPlanner::class);
+            return $planner->isAvailable($domainId);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

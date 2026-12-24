@@ -61,18 +61,18 @@ final class SitePreviewOverlayLoaderTest extends TestCase
 
     public function testMainScreenBlocksMergeChangedGlobalRowsWithLiveMainOnlyRows(): void
     {
-        $a = $this->site->blocks->seed(self::DOMAIN, ['position' => 'index'], 'A');
-        $this->site->blocks->seed(self::DOMAIN, ['position' => 'index', 'menu' => SitePreviewOverlayLoader::MAIN_ONLY_MENU], 'Main only');
-        $this->site->blocks->seed(self::DOMAIN, ['position' => 'index', 'menu' => 'shop'], 'Shop only');
+        $a = $this->site->blocks->seed(self::DOMAIN, ['position' => 'contenthead'], 'A');
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'contenthead', 'menu' => SitePreviewOverlayLoader::MAIN_ONLY_MENU], 'Main only');
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'contenthead', 'menu' => 'shop'], 'Shop only');
 
         $state = $this->previewState([
-            SiteEditHarness::op('op_01', 'block.add', ['slot' => ['position' => 'index']], ['row' => ['admin_title' => 'New'], 'columns' => [SiteEditHarness::htmlColumn('<p>n</p>')], 'place' => ['before' => $a]]),
+            SiteEditHarness::op('op_01', 'block.add', ['slot' => ['position' => 'contenthead']], ['row' => ['admin_title' => 'New'], 'columns' => [SiteEditHarness::htmlColumn('<p>n</p>')], 'place' => ['before' => $a]]),
             SiteEditHarness::op('op_02', 'block.update', ['row' => $a], ['row' => ['admin_title' => 'A2']]),
         ]);
 
         $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $this->context('/')));
 
-        $rows = $this->blockOverlay->positionRows(self::DOMAIN, 'index', null, true);
+        $rows = $this->blockOverlay->positionRows(self::DOMAIN, 'contenthead', null, true);
         $this->assertNotNull($rows);
         $titles = array_map(static fn (BlockRowSnapshot $r): string => (string) $r->row['admin_title'], $rows);
         $this->assertContains('Main only', $titles, '메인 전용 행은 운영 값으로 함께 그린다');
@@ -80,7 +80,23 @@ final class SitePreviewOverlayLoaderTest extends TestCase
         $this->assertSame(['New', 'A2'], array_values(array_diff($titles, ['Main only'])));
         $this->assertLessThan(0, $rows[array_search('New', $titles, true)]->rowId, '만든 행은 음수 임시 ID');
         $this->assertSame($a, $rows[array_search('A2', $titles, true)]->rowId);
-        $this->assertNull($this->blockOverlay->positionRows(self::DOMAIN, 'index', null, false), '이번 요청이 그리지 않는 범위는 등록하지 않는다');
+        $this->assertNull($this->blockOverlay->positionRows(self::DOMAIN, 'contenthead', null, false), '이번 요청이 그리지 않는 범위는 등록하지 않는다');
+    }
+
+    public function testMainContentIsRegisteredWithoutAMenuEvenWhenHomeIsAMenu(): void
+    {
+        // 홈 메뉴(url '/')가 있으면 메인 화면의 현재 메뉴 코드가 채워진다. 그래도 index 는
+        // 스킨이 메뉴 코드 없이 그리므로(BlockHelper::index) 메뉴 없는 키로 등록해야 한다.
+        $a = $this->site->blocks->seed(self::DOMAIN, ['position' => 'index'], 'A');
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'block.add', ['slot' => ['position' => 'index']], ['row' => ['admin_title' => 'New'], 'columns' => [SiteEditHarness::htmlColumn('<p>n</p>')], 'place' => ['before' => $a]]),
+        ]);
+
+        $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $this->context('/', 'home')));
+
+        $rows = $this->blockOverlay->positionRows(self::DOMAIN, 'index', null, true);
+        $this->assertSame(['New', 'A'], array_map(static fn (BlockRowSnapshot $r): string => (string) $r->row['admin_title'], $rows ?? []));
+        $this->assertNull($this->blockOverlay->positionRows(self::DOMAIN, 'index', 'home', true));
     }
 
     public function testMenuPageThatOnlyChangedItsMenuSlotKeepsLiveGlobalRows(): void

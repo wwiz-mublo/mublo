@@ -3725,7 +3725,7 @@
     interactBtn.addEventListener('click', () => {
         state.interact = !state.interact;
         interactBtn.classList.toggle('active', state.interact);
-        els.overlay.style.pointerEvents = state.interact ? 'none' : '';
+        els.overlay.style.pointerEvents = state.interact || state.overlayLocked ? 'none' : '';
         hideOverlayBoxes();
         MubloRequest.showToast(
             state.interact
@@ -3768,6 +3768,27 @@
             }, 150);
         }
     });
+
+    /* ---------------- 다른 스크립트용 연결점 ----------------
+     * AI 사이트 편집(block-site-ai.js)이 지금 화면을 알고, 미리보기 토큰을 붙여
+     * 스테이지를 다시 그리고, 미리보는 동안 행 선택을 막는 데 쓴다. */
+
+    window.MubloBlockEditor = {
+        context: () => state.context,
+        /** 지금 화면을 다시 띄운다. extraQuery 는 '_mublo_site_preview=…' 같은 추가 쿼리. */
+        loadStage(extraQuery = '') {
+            const url = state.context?.preview_url;
+            if (!url) return;
+            hideOverlayBoxes();
+            els.iframe.src = url + (url.includes('?') ? '&' : '?') + '_editor=1' + (extraQuery ? '&' + extraQuery : '');
+        },
+        /** 미리보기 중에는 롤백된 임시 행을 고르지 못하게 오버레이를 끈다. */
+        lockOverlay(locked) {
+            state.overlayLocked = !!locked;
+            els.overlay.style.pointerEvents = locked || state.interact ? 'none' : '';
+            hideOverlayBoxes();
+        },
+    };
 
     /* ---------------- 시작 ---------------- */
 

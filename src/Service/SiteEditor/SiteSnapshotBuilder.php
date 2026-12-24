@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Mublo\Service\SiteEditor;
 
+use Mublo\Enum\Block\BlockPosition;
 use Mublo\Contract\Block\BlockMutationInterface;
 use Mublo\Contract\Block\BlockPageQueryInterface;
 use Mublo\Contract\Block\BlockRowSnapshot;
@@ -69,7 +70,8 @@ final class SiteSnapshotBuilder
             foreach ([null, ...$menuCodes] as $menu) {
                 $rows = $this->blocks->listPositionRows($domainId, $position, $menu);
                 // 전역 자리는 비어 있어도 싣는다 — 새 행을 넣을 자리다. 메뉴 자리는 행이 있을 때만.
-                if ($rows === [] && $menu !== null) {
+                // index(메인 화면 본문)는 메뉴 범위가 없다.
+                if ($menu !== null && ($rows === [] || $position === BlockPosition::INDEX->value)) {
                     continue;
                 }
                 $slots[] = [

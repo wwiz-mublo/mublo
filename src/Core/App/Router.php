@@ -943,6 +943,24 @@ class Router
         // --------------------------------------------
         $adminMiddleware = [\Mublo\Core\Middleware\AdminMiddleware::class];
 
+        // --------------------------------------------
+        // 블록 에디터 AI 사이트 편집 (SiteEditController)
+        //
+        // /admin/block-editor/ 아래라 블록 에디터와 같은 관리자 메뉴 권한을 따른다.
+        // --------------------------------------------
+        foreach ([
+            ['POST', 'plan'],
+            ['POST', 'apply'],
+            ['POST', 'restore'],
+            ['GET', 'history'],
+        ] as [$httpMethod, $action]) {
+            $r->addRoute($httpMethod, '/admin/block-editor/site-edit/' . $action, [
+                'controller' => \Mublo\Controller\Admin\SiteEditController::class,
+                'method' => $action,
+                'middleware' => $adminMiddleware,
+            ]);
+        }
+
         $r->addRoute('POST', '/admin/dashboard/widget/hide', [
             'controller' => \Mublo\Controller\Admin\DashboardController::class,
             'method'     => 'hideWidget',
