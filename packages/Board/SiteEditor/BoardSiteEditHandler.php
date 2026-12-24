@@ -138,6 +138,9 @@ final class BoardSiteEditHandler implements SiteEditorOperationHandlerInterface
             }
             $groupId = (int) $created->get('group_id');
             $group = $this->groups->getGroup($domainId, $groupId);
+            if ($group === null) {
+                throw $this->rejected('OPERATION_FAILED', '만든 게시판 그룹을 다시 읽지 못했습니다.');
+            }
             return new SiteEditorOperationResult(['group_id' => $groupId, 'group_slug' => $input['group_slug']], [[
                 'resource_id' => 'board_group:' . $groupId,
                 'resource_type' => 'board_group',
@@ -145,7 +148,8 @@ final class BoardSiteEditHandler implements SiteEditorOperationHandlerInterface
                 'restore_phase' => 10,
                 'group_id' => $groupId,
                 'before' => null,
-                'after' => ['group_id' => $groupId, 'group_slug' => $input['group_slug'], 'group_name' => $group?->name ?? $input['group_name']],
+                // 미리보기 overlay 가 그룹 전체를 그린다.
+                'after' => ['group_id' => $groupId, 'group_slug' => $group->slug, 'group_name' => $group->name, 'is_active' => $group->active, 'values' => $group->values],
             ]]);
         }
 
@@ -201,7 +205,16 @@ final class BoardSiteEditHandler implements SiteEditorOperationHandlerInterface
             'restore_phase' => 0,
             'board_id' => $board->boardId,
             'before' => $before === null ? null : ['values' => $before],
-            'after' => ['board_id' => $board->boardId, 'board_slug' => $board->slug, 'values' => self::pick($board)],
+            // 미리보기 overlay 가 게시판 전체 설정으로 그린다.
+            'after' => [
+                'board_id' => $board->boardId,
+                'board_slug' => $board->slug,
+                'board_name' => $board->name,
+                'group_id' => $board->groupId,
+                'is_active' => $board->active,
+                'category_ids' => $board->categoryIds,
+                'values' => $board->values,
+            ],
         ];
     }
 

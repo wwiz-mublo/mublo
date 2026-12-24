@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Service\SiteEditor\Fixture;
 
+use Mublo\Contract\Block\HtmlBlockDraftInterface;
 use Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Infrastructure\Database\Database;
@@ -39,7 +40,7 @@ final class SiteEditHarness
         $this->settings = new SqliteSiteSettings($this->db);
         $this->recorder = new SqliteMutationRecorder($this->db);
         $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
-            new BlockOperationHandler($this->blocks, new BlockColumnBuilder()),
+            new BlockOperationHandler($this->blocks, new BlockColumnBuilder(self::passThroughHtml())),
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
             new MenuOperationHandler($this->menus, $this->menus, $this->menus),
             new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),
@@ -47,6 +48,27 @@ final class SiteEditHarness
             new SiteConfigResourceRestoreHandler($this->settings),
             $registry
         ), $this->recorder);
+    }
+
+    /** html 칸 — {"content_type":"html","html_draft":{"request","html","css"}} 를 그대로 받는 정화 대역. */
+    public static function htmlColumn(string $html): array
+    {
+        return ['content_type' => 'html', 'html_draft' => ['request' => '블록', 'html' => $html, 'css' => '']];
+    }
+
+    private static function passThroughHtml(): HtmlBlockDraftInterface
+    {
+        return new class implements HtmlBlockDraftInterface {
+            public function prompts(int $domainId, string $request, ?array $current = null): array
+            {
+                return ['system' => '', 'user' => '', 'schema' => []];
+            }
+
+            public function finalize(int $domainId, string $scopeKey, string $request, array $result, ?array $current = null): array
+            {
+                return ['html' => $result['html'], 'css' => $result['css'], 'notes' => '', 'audit' => [], 'warnings' => []];
+            }
+        };
     }
 
     /** 검증·미리보기·적용을 차례로 하고 변경 묶음 ID 를 돌려준다. @param list<array<string,mixed>> $operations */

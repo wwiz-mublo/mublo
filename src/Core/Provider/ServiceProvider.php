@@ -406,6 +406,21 @@ class ServiceProvider
             \Mublo\Contract\Menu\MenuReadOverlayInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Menu\MenuReadOverlay::class)
         );
+        // 사이트 편집 미리보기 — 저장된 최종 상태를 이번 요청의 read overlay 로 등록한다.
+        $container->singleton(
+            \Mublo\Service\SiteEditor\Preview\SitePreviewOverlayLoader::class,
+            fn (DependencyContainer $c) => new \Mublo\Service\SiteEditor\Preview\SitePreviewOverlayLoader(
+                $c->get(\Mublo\Contract\Block\BlockReadOverlayInterface::class),
+                $c->get(\Mublo\Contract\Menu\MenuReadOverlayInterface::class),
+                $c->get(\Mublo\Contract\Site\ThemeReadOverlayInterface::class),
+                $c->get(\Mublo\Contract\Board\BoardReadOverlayInterface::class),
+                $c->get(\Mublo\Contract\Board\BoardGroupReadOverlayInterface::class),
+                $c->get(\Mublo\Contract\Block\BlockMutationInterface::class),
+                $c->get(\Mublo\Contract\Menu\MenuTreeManagementInterface::class),
+                $c->get(ContractRegistry::class),
+                static fn (Context $context) => $c->get(ContextBuilder::class)->reapplyThemeOverlay($context)
+            )
+        );
         $container->singleton(
             \Mublo\Contract\Site\DomainQueryInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Domain\DomainQueryGateway::class)
@@ -1019,6 +1034,12 @@ class ServiceProvider
         $eventDispatcher->addSubscriber(
             new \Mublo\Subscriber\BlockPageMenuSubscriber($container)
         );
+
+        // 사이트 편집 미리보기(?_mublo_site_preview=토큰) — 토큰이 있는 요청에서만 엔진·overlay 를 만든다
+        $eventDispatcher->addSubscriber(new \Mublo\Service\SiteEditor\Preview\SitePreviewSubscriber(
+            static fn (): \Mublo\Service\SiteEditor\SiteEditEngine => $container->get(\Mublo\Service\SiteEditor\SiteEditEngine::class),
+            static fn (): \Mublo\Service\SiteEditor\Preview\SitePreviewOverlayLoader => $container->get(\Mublo\Service\SiteEditor\Preview\SitePreviewOverlayLoader::class),
+        ));
 
         // 회원 활동 기록 (사이트 설정에서 켠 경우만 쌓음) + 관리자 회원 화면 "최근 활동"
         $eventDispatcher->addSubscriber(new \Mublo\Subscriber\MemberActivitySubscriber(

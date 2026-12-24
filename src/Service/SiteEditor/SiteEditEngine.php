@@ -248,6 +248,7 @@ final class SiteEditEngine
 
     /**
      * 미리보기 토큰으로 저장된 최종 상태를 읽는다. 만료됐거나 다른 사이트 토큰이면 null.
+     * 묶음이 이미 적용·되돌려졌으면 null — 그 뒤에는 운영 화면이 곧 결과다.
      *
      * @return array{change_set_id:string,state:array<string,mixed>,expires_at:string}|null
      */
@@ -258,6 +259,10 @@ final class SiteEditEngine
         }
         $preview = $this->changeSets->findPreview(hash('sha256', $token));
         if ($preview === null || $preview['domain_id'] !== $domainId) {
+            return null;
+        }
+        $changeSet = $this->changeSets->find($domainId, $preview['change_set_id']);
+        if (($changeSet['status'] ?? null) !== ChangeSetRepository::STATUS_PREVIEWED) {
             return null;
         }
         return ['change_set_id' => $preview['change_set_id'], 'state' => $preview['state'], 'expires_at' => $preview['expires_at']];
