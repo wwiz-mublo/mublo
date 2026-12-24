@@ -11,6 +11,8 @@ use Mublo\Repository\SiteEditor\ChangeSetRepository;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
+use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 use Mublo\Service\SiteEditor\SiteEditActor;
 use Mublo\Service\SiteEditor\SiteEditEngine;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
@@ -18,6 +20,7 @@ use Mublo\Service\SiteEditor\SiteEditHandlerRegistry;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditSqlite;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteBlockStore;
+use Tests\Unit\Service\SiteEditor\Fixture\SqliteMenuStore;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteMutationRecorder;
 
 /**
@@ -54,7 +57,9 @@ final class SiteEditEngineTest extends TestCase
         };
         $registry = new SiteEditHandlerRegistry(
             new BlockOperationHandler($this->blocks, new BlockColumnBuilder($html)),
-            new BlockResourceRestoreHandler($this->blocks, $this->blocks)
+            new BlockResourceRestoreHandler($this->blocks, $this->blocks),
+            new MenuOperationHandler($menus = new SqliteMenuStore($this->db), $menus, $menus),
+            new MenuResourceRestoreHandler($menus, $menus, $menus)
         );
         $this->engine = new SiteEditEngine($this->db, $this->changeSets, $registry, $this->recorder);
         $this->operator = SiteEditActor::admin(3, false);

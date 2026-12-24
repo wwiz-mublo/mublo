@@ -9,11 +9,13 @@ use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
+use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 
 /**
  * 도구 handler 와 자원 복원 handler 를 찾는다.
  *
- * 코어 도구(block.*)는 생성자로 받고, 패키지·플러그인 도구는 ContractRegistry 의
+ * 코어 도구(block.*·menu.*)는 생성자로 받고, 패키지·플러그인 도구는 ContractRegistry 의
  * `register(SiteEditorOperationHandlerInterface::class, $key, $impl)` 로 받는다.
  * 같은 도구를 여러 handler 가 지원하면 priority() 가 큰 쪽이 맡고, 같으면 설치 구성 오류로 거절한다.
  */
@@ -27,10 +29,12 @@ final class SiteEditHandlerRegistry
     public function __construct(
         BlockOperationHandler $blockHandler,
         BlockResourceRestoreHandler $blockRestoreHandler,
+        MenuOperationHandler $menuHandler,
+        MenuResourceRestoreHandler $menuRestoreHandler,
         private readonly ?ContractRegistry $registry = null
     ) {
-        $this->coreHandlers = [$blockHandler];
-        $this->coreRestoreHandlers = [$blockRestoreHandler];
+        $this->coreHandlers = [$blockHandler, $menuHandler];
+        $this->coreRestoreHandlers = [$blockRestoreHandler, $menuRestoreHandler];
     }
 
     /**
