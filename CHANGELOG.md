@@ -8,6 +8,7 @@
 
 ### Added
 - Core: 사이트 편집 엔진의 저장소를 추가했습니다. 변경안(JSON)을 검증 → 미리보기 → 적용 → 묶음 단위 되돌리기 하는 내부 서비스이며, 도구는 블록 행(`block.add`·`update`·`move`·`toggle`·`remove`·`duplicate`)과 메인 메뉴(`menu.add`·`update`·`move`·`remove`)입니다. `menu.remove`는 트리 배치만 빼고 메뉴 항목은 남기며, 시스템 메뉴와 확장이 관리하는 메뉴는 이름·표시 여부만 바꿀 수 있습니다. 사이트 설정은 `site.update`(사이트 이름·부제·대표색·레이아웃·기본 화면 모드만)와 `theme.apply`(프론트 스킨만, 관리자 스킨 제외)로 고칩니다. 화면과 외부 주소는 아직 없어 지금 바뀌는 동작은 없습니다. 실제 저장은 기존 저장 경로(블록·메뉴·사이트 설정·게시판 계약)로 하고, 한 번의 적용은 사이트 변경 기록 한 건(correlation_id = 변경 묶음 ID)으로 남습니다. 패키지는 기존 `SiteEditorOperationHandlerInterface`·`SiteEditorResourceRestoreHandlerInterface`를 `ContractRegistry`에 등록해 도구를 더할 수 있습니다. **코어 마이그레이션 `033_create_site_change_sets.sql`(`site_change_sets`·`site_change_set_resources`·`site_edit_previews`)을 실행해야 합니다.** 실행하지 않아도 지금 있는 기능에는 영향이 없습니다
+- Core: 사이트 편집 미리보기 화면 — 프런트 주소에 `?_mublo_site_preview=<미리보기 토큰>`을 붙이면 변경 묶음을 적용하기 전 모습(블록·메뉴·게시판·사이트 이름·스킨)을 운영 DB를 바꾸지 않고 보여 줍니다. 쿠키로 다른 페이지도 이어서 볼 수 있고 `?_mublo_site_preview=off`로 끝냅니다. 토큰은 사이트에 묶이며 30분 뒤나 묶음을 적용하면 끝납니다. 미리보기 화면은 검색·캐시에 남지 않고, 글쓰기 같은 쓰기 요청은 운영 사이트 그대로 처리합니다
 - Board: 사이트 편집 엔진에 게시판 도구 `board_group.add`·`board.add`·`board.update`를 등록합니다. 편집기로 만든 게시판에는 첫 안내 글을 넣지 않고, 되돌리기는 만든 게시판·그룹을 지우되 그 사이 글이나 다른 게시판이 생겼으면 거절합니다. 게시판 삭제와 파일 제한·반응 설정·비밀게시판 전환은 도구에 없습니다
 
 ## [1.12.1] - 2026-12-16

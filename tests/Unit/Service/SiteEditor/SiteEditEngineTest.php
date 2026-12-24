@@ -106,6 +106,7 @@ final class SiteEditEngineTest extends TestCase
         $this->assertSame($id, $this->recorder->recorded[0]->correlationId);
         $this->assertSame(SiteMutationContext::SOURCE_ADMIN, $this->recorder->recorded[0]->source);
         $this->assertSame(ChangeSetRepository::STATUS_APPLIED, $this->changeSets->find(self::DOMAIN, $id)['status']);
+        $this->assertNull($this->engine->previewState(self::DOMAIN, $preview['preview_token']), '적용한 뒤에는 미리보기가 끝난다');
     }
 
     public function testRestoreUndoesTheWholeChangeSet(): void

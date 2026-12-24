@@ -3,10 +3,24 @@ declare(strict_types=1);
 
 namespace Tests\Board\Unit\SiteEditor;
 
+use Mublo\Contract\Board\BoardGroupQueryInterface;
+use Mublo\Contract\Board\BoardManagementInterface;
 use Mublo\Contract\Site\SiteMutationContext;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
 use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
+use Mublo\Core\Context\Context;
+use Mublo\Core\Http\Request;
 use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Entity\Domain\Domain;
+use Mublo\Service\Block\BlockColumnPayloadNormalizer;
+use Mublo\Service\Block\BlockContentSanitizer;
+use Mublo\Service\Block\BlockReadOverlay;
+use Mublo\Service\Block\BlockSkinService;
+use Mublo\Service\Board\BoardGroupReadOverlay;
+use Mublo\Service\Board\BoardReadOverlay;
+use Mublo\Service\Menu\MenuReadOverlay;
+use Mublo\Service\Site\ThemeReadOverlay;
+use Mublo\Service\SiteEditor\Preview\SitePreviewOverlayLoader;
 use Mublo\Packages\Board\SiteEditor\BoardSiteEditHandler;
 use Mublo\Packages\Board\SiteEditor\BoardSiteEditRestoreHandler;
 use Mublo\Service\SiteEditor\SiteEditActor;
@@ -75,6 +89,49 @@ final class BoardSiteEditTest extends TestCase
         $this->assertNull($this->boards->findBoardBySlug(self::DOMAIN, 'photos'));
         $this->assertNull($this->boards->findGroupBySlug(self::DOMAIN, 'gallery'), '게시판을 먼저 되돌린 뒤 빈 그룹을 지운다');
         $this->assertEquals($noticeBefore, $this->boards->getBoard(self::DOMAIN, $this->notice)?->values);
+    }
+
+    public function testPreviewShowsNewGroupAndBoardWithDraftIds(): void
+    {
+        $id = $this->site->engine->validate(self::DOMAIN, SiteEditHarness::plan([
+            SiteEditHarness::op('op_01', 'board_group.add', [], ['group_slug' => 'gallery', 'group_name' => '갤러리']),
+            SiteEditHarness::op('op_02', 'board.add', ['group' => ['$ref' => 'op_01.result.group_id']], ['board_slug' => 'photos', 'board_name' => '사진']),
+            SiteEditHarness::op('op_03', 'board.update', ['board' => $this->notice], ['board_name' => '알림']),
+        ]), $this->operator)['change_set_id'];
+        $token = $this->site->engine->preview(self::DOMAIN, $id, $this->operator)['preview_token'];
+        $state = $this->site->engine->previewState(self::DOMAIN, $token)['state'];
+
+        $contracts = new ContractRegistry();
+        $contracts->bind(BoardManagementInterface::class, $this->boards);
+        $contracts->bind(BoardGroupQueryInterface::class, $this->boards);
+        $boards = new BoardReadOverlay();
+        $groups = new BoardGroupReadOverlay();
+        $loader = new SitePreviewOverlayLoader(
+            new BlockReadOverlay(new BlockColumnPayloadNormalizer(new BlockContentSanitizer(), new BlockSkinService())),
+            new MenuReadOverlay(),
+            new ThemeReadOverlay(),
+            $boards,
+            $groups,
+            $this->site->blocks,
+            $this->site->menus,
+            $contracts,
+            static function (): void {
+            }
+        );
+        $context = new Context(new Request('GET', '/board/photos'));
+        $context->setDomainInfo(Domain::fromArray(['domain_id' => self::DOMAIN, 'domain' => 'example.test']));
+
+        $this->assertSame([], $loader->load(self::DOMAIN, $state, $context));
+
+        $gallery = $groups->findBySlug(self::DOMAIN, 'gallery');
+        $photos = $boards->findBySlug(self::DOMAIN, 'photos');
+        $this->assertNotNull($gallery);
+        $this->assertNotNull($photos);
+        $this->assertLessThan(0, $gallery->groupId, '새 그룹은 음수 임시 ID');
+        $this->assertLessThan(0, $photos->boardId, '새 게시판은 음수 임시 ID');
+        $this->assertSame($gallery->groupId, $photos->groupId, '새 게시판은 새 그룹의 임시 ID 를 가리킨다');
+        $this->assertSame('알림', $boards->findById($this->notice)?->name);
+        $this->assertNotNull($groups->findBySlug(self::DOMAIN, 'community'), '바뀌지 않은 그룹도 목록에 있다');
     }
 
     public function testRestoreKeepsABoardThatGotPosts(): void

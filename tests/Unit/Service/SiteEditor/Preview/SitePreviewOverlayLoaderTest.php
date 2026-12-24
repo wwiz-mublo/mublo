@@ -1,0 +1,156 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Unit\Service\SiteEditor\Preview;
+
+use Mublo\Contract\Block\BlockRowSnapshot;
+use Mublo\Core\Context\Context;
+use Mublo\Core\Http\Request;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Entity\Domain\Domain;
+use Mublo\Service\Block\BlockColumnPayloadNormalizer;
+use Mublo\Service\Block\BlockContentSanitizer;
+use Mublo\Service\Block\BlockReadOverlay;
+use Mublo\Service\Block\BlockSkinService;
+use Mublo\Service\Board\BoardGroupReadOverlay;
+use Mublo\Service\Board\BoardReadOverlay;
+use Mublo\Service\Menu\MenuReadOverlay;
+use Mublo\Service\Site\ThemeReadOverlay;
+use Mublo\Service\SiteEditor\Preview\SitePreviewOverlayLoader;
+use Mublo\Service\SiteEditor\SiteEditActor;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
+
+/** 미리보기 상태가 렌더러가 읽는 overlay 로 바르게 옮겨지는지 확인한다. */
+final class SitePreviewOverlayLoaderTest extends TestCase
+{
+    private const DOMAIN = 7;
+
+    private SiteEditHarness $site;
+    private SiteEditActor $operator;
+    private BlockReadOverlay $blockOverlay;
+    private MenuReadOverlay $menuOverlay;
+    private ThemeReadOverlay $themeOverlay;
+    private BoardReadOverlay $boardOverlay;
+    private SitePreviewOverlayLoader $loader;
+    /** @var list<Context> */
+    private array $reapplied = [];
+
+    protected function setUp(): void
+    {
+        $this->site = new SiteEditHarness();
+        $this->operator = SiteEditActor::admin(3, false);
+        $this->blockOverlay = new BlockReadOverlay(new BlockColumnPayloadNormalizer(new BlockContentSanitizer(), new BlockSkinService()));
+        $this->menuOverlay = new MenuReadOverlay();
+        $this->themeOverlay = new ThemeReadOverlay();
+        $this->boardOverlay = new BoardReadOverlay();
+        $this->loader = new SitePreviewOverlayLoader(
+            $this->blockOverlay,
+            $this->menuOverlay,
+            $this->themeOverlay,
+            $this->boardOverlay,
+            new BoardGroupReadOverlay(),
+            $this->site->blocks,
+            $this->site->menus,
+            new ContractRegistry(),
+            function (Context $context): void {
+                $this->reapplied[] = $context;
+            }
+        );
+    }
+
+    public function testMainScreenBlocksMergeChangedGlobalRowsWithLiveMainOnlyRows(): void
+    {
+        $a = $this->site->blocks->seed(self::DOMAIN, ['position' => 'index'], 'A');
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'index', 'menu' => SitePreviewOverlayLoader::MAIN_ONLY_MENU], 'Main only');
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'index', 'menu' => 'shop'], 'Shop only');
+
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'block.add', ['slot' => ['position' => 'index']], ['row' => ['admin_title' => 'New'], 'columns' => [SiteEditHarness::htmlColumn('<p>n</p>')], 'place' => ['before' => $a]]),
+            SiteEditHarness::op('op_02', 'block.update', ['row' => $a], ['row' => ['admin_title' => 'A2']]),
+        ]);
+
+        $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $this->context('/')));
+
+        $rows = $this->blockOverlay->positionRows(self::DOMAIN, 'index', null, true);
+        $this->assertNotNull($rows);
+        $titles = array_map(static fn (BlockRowSnapshot $r): string => (string) $r->row['admin_title'], $rows);
+        $this->assertContains('Main only', $titles, '메인 전용 행은 운영 값으로 함께 그린다');
+        $this->assertNotContains('Shop only', $titles, '다른 메뉴의 행은 섞지 않는다');
+        $this->assertSame(['New', 'A2'], array_values(array_diff($titles, ['Main only'])));
+        $this->assertLessThan(0, $rows[array_search('New', $titles, true)]->rowId, '만든 행은 음수 임시 ID');
+        $this->assertSame($a, $rows[array_search('A2', $titles, true)]->rowId);
+        $this->assertNull($this->blockOverlay->positionRows(self::DOMAIN, 'index', null, false), '이번 요청이 그리지 않는 범위는 등록하지 않는다');
+    }
+
+    public function testMenuPageThatOnlyChangedItsMenuSlotKeepsLiveGlobalRows(): void
+    {
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'left'], 'Global');
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'left', 'menu' => 'shop'], 'Shop');
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'block.add', ['slot' => ['position' => 'left', 'menu' => 'shop']], ['row' => ['admin_title' => 'Shop new'], 'columns' => [SiteEditHarness::htmlColumn('<p>s</p>')]]),
+        ]);
+
+        $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $this->context('/shop', 'shop')));
+        $titles = array_map(static fn (BlockRowSnapshot $r): string => (string) $r->row['admin_title'], $this->blockOverlay->positionRows(self::DOMAIN, 'left', 'shop', false) ?? []);
+        $this->assertEqualsCanonicalizing(['Global', 'Shop', 'Shop new'], $titles);
+
+        $this->loader->clear();
+        $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $this->context('/about', 'about')));
+        $this->assertNull($this->blockOverlay->positionRows(self::DOMAIN, 'left', 'about', false), '바뀌지 않은 범위는 운영 화면 그대로');
+    }
+
+    public function testMenuTreeAndSiteSettingsAreOverlaid(): void
+    {
+        $home = $this->site->menus->seed(self::DOMAIN, 'Home');
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'menu.add', ['parent' => $home['node_id']], ['label' => 'Child', 'url' => '/child']),
+            SiteEditHarness::op('op_02', 'site.update', [], ['site_title' => '미리보기 이름']),
+            SiteEditHarness::op('op_03', 'theme.apply', [], ['frame' => 'basic']),
+        ]);
+        $context = $this->context('/');
+
+        $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $context));
+
+        $tree = $this->menuOverlay->tree(self::DOMAIN) ?? [];
+        $this->assertSame(['Home', 'Home > Child'], array_map(static fn ($e): string => $e->pathName, $tree));
+        $this->assertSame($home['node_id'], $tree[0]->nodeId);
+        $this->assertLessThan(0, $tree[1]->nodeId, '새 배치는 음수 임시 ID');
+        $snapshot = $this->themeOverlay->snapshot(self::DOMAIN);
+        $this->assertSame('미리보기 이름', $snapshot?->siteConfig['site_title']);
+        $this->assertSame('basic', $snapshot?->themeConfig['frame']);
+        $this->assertSame([$context], $this->reapplied, '설정을 덧씌운 뒤 Context 를 다시 계산한다');
+    }
+
+    public function testAnyFailureClearsEverythingAndRestoresTheLiveContext(): void
+    {
+        $context = $this->context('/');
+        $live = $context->getDomainInfo();
+        $state = ['resources' => [
+            'config:site' => ['resource_type' => 'config', 'created' => false, 'after' => ['values' => ['site_title' => 'x']]],
+            'board:3' => ['resource_type' => 'board', 'created' => false, 'after' => ['board_slug' => 'notice', 'board_name' => 'N', 'group_id' => 1]],
+        ]];
+
+        $errors = $this->loader->load(self::DOMAIN, $state, $context);
+
+        $this->assertNotSame([], $errors, '게시판 기능이 없으면 게시판 미리보기를 할 수 없다');
+        $this->assertNull($this->themeOverlay->snapshot(self::DOMAIN), '먼저 등록한 설정 overlay 도 지운다');
+        $this->assertSame($live, $context->getDomainInfo());
+    }
+
+    /** @param list<array<string,mixed>> $operations @return array<string,mixed> */
+    private function previewState(array $operations): array
+    {
+        $id = $this->site->engine->validate(self::DOMAIN, SiteEditHarness::plan($operations), $this->operator)['change_set_id'];
+        $token = $this->site->engine->preview(self::DOMAIN, $id, $this->operator)['preview_token'];
+        return $this->site->engine->previewState(self::DOMAIN, $token)['state'];
+    }
+
+    private function context(string $path, ?string $menuCode = null): Context
+    {
+        $context = new Context(new Request('GET', $path));
+        $context->setDomainInfo(Domain::fromArray(['domain_id' => self::DOMAIN, 'domain' => 'example.test', 'site_config' => ['site_title' => '운영 이름']]));
+        $context->setCurrentMenuCode($menuCode);
+        return $context;
+    }
+}
