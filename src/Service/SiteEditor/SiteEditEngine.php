@@ -268,6 +268,69 @@ final class SiteEditEngine
         return ['change_set_id' => $preview['change_set_id'], 'state' => $preview['state'], 'expires_at' => $preview['expires_at']];
     }
 
+    /**
+     * 변경 묶음 한 개의 공개 정보 — 상태·요약·operation·결과·시각.
+     *
+     * @return array<string, mixed>
+     * @throws SiteEditorOperationRejectedException
+     */
+    public function changeSet(int $domainId, string $changeSetId): array
+    {
+        return $this->describe($this->load($domainId, $changeSetId), true);
+    }
+
+    /**
+     * 최근 변경 묶음 목록(operation 은 빼고 개수만).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function history(int $domainId, int $limit = 20): array
+    {
+        return array_map(fn (array $row): array => $this->describe($row, false), $this->changeSets->listRecent($domainId, $limit));
+    }
+
+    /**
+     * 이 사이트에서 쓸 수 있는 카탈로그 도구와 선택지(theme.apply 스킨 등).
+     *
+     * @return array<string, array<string, list<array<string, mixed>>>>
+     */
+    public function availableTools(int $domainId, SiteEditActor $actor): array
+    {
+        $context = new SiteEditContext($domainId, '00000000-0000-4000-8000-000000000000', $this->contextSnapshot($domainId, $actor));
+        return $this->handlers->availableTools(array_keys(SiteEditProtocol::TOOLS), $context);
+    }
+
+    public function currentSiteRevision(int $domainId): int
+    {
+        return $this->recorder->currentSiteRevision($domainId);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function describe(array $row, bool $withOperations): array
+    {
+        $operations = $this->operationsOf($row);
+        $view = [
+            'change_set_id' => (string) $row['change_set_id'],
+            'status' => (string) $row['status'],
+            'summary' => (string) ($row['summary'] ?? ''),
+            'source' => (string) $row['source'],
+            'operation_count' => count($operations),
+            'results' => $row['result'],
+            'applied_site_revision' => $row['applied_site_revision'],
+            'created_at' => $row['created_at'],
+            'previewed_at' => $row['previewed_at'] ?? null,
+            'applied_at' => $row['applied_at'] ?? null,
+            'restored_at' => $row['restored_at'] ?? null,
+        ];
+        if ($withOperations) {
+            $view['operations'] = $operations;
+        }
+        return $view;
+    }
+
     /** @return array{previews:int,pending:int,archived:int} */
     public function purgeExpired(): array
     {

@@ -7,6 +7,7 @@ use Mublo\Contract\Site\SiteMutationContext;
 use Mublo\Contract\SiteEditor\SiteEditContext;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
 use Mublo\Contract\SiteEditor\SiteEditorOperationResult;
+use Mublo\Contract\SiteEditor\SiteEditorToolOptionsInterface;
 use Mublo\Core\Rendering\ThemeSkinPolicy;
 use Mublo\Core\Result\Result;
 use Mublo\Service\Domain\DomainSettingsService;
@@ -27,7 +28,7 @@ use Mublo\Service\SiteEditor\SiteEditRejection;
  *
  * 저장은 기존 설정 저장 경로(DomainSettingsService)로 하고, 자원은 그 경로가 기록하는 config:site·config:theme 다.
  */
-final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInterface
+final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInterface, SiteEditorToolOptionsInterface
 {
     public const TOOLS = ['site.update', 'theme.apply'];
 
@@ -57,6 +58,32 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
     public function priority(): int
     {
         return 0;
+    }
+
+    public function toolOptions(string $tool, int $domainId): array
+    {
+        if ($tool === 'site.update') {
+            return [
+                'layout_type' => array_map(static fn (string $v): array => ['value' => $v, 'label' => $v], self::LAYOUT_TYPES),
+                'front_theme_default' => array_map(static fn (string $v): array => ['value' => $v, 'label' => $v], DomainSettingsService::FRONT_THEME_MODES),
+            ];
+        }
+        if ($tool !== 'theme.apply') {
+            return [];
+        }
+        $current = $this->settings->getThemeConfig($domainId);
+        $options = [];
+        foreach (self::THEME_FIELDS as $component) {
+            $options[$component] = [];
+            foreach (ThemeSkinPolicy::installedSkins($component) as $skin) {
+                // super_ 스킨은 최고관리자만 고를 수 있어 선택지에서 뺀다.
+                if (ThemeSkinPolicy::isSuperOnly($skin)) {
+                    continue;
+                }
+                $options[$component][] = ['value' => $skin, 'label' => $skin, 'current' => ($current[$component] ?? null) === $skin];
+            }
+        }
+        return $options;
     }
 
     public function validate(array $operation, SiteEditContext $context): array

@@ -1,0 +1,200 @@
+<?php
+declare(strict_types=1);
+
+namespace Mublo\Service\SiteEditor;
+
+use Mublo\Contract\Block\BlockMutationInterface;
+use Mublo\Contract\Block\BlockPageQueryInterface;
+use Mublo\Contract\Block\BlockRowSnapshot;
+use Mublo\Contract\Board\BoardGroupQueryInterface;
+use Mublo\Contract\Board\BoardManagementInterface;
+use Mublo\Contract\Menu\MenuPlacementDescriptor;
+use Mublo\Contract\Menu\MenuTreeManagementInterface;
+use Mublo\Core\Block\BlockRegistry;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Service\Block\BlockRowService;
+use Mublo\Service\Domain\DomainSettingsService;
+use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
+use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
+
+/**
+ * 변경안을 쓰기 위한 사이트 요약(snapshot) — 앱의 AI 가 이것만 보고 변경안을 만든다.
+ *
+ * 담는 것: 사이트 리비전, 화면 설정, 블록 자리별 행, 블록 페이지, 메인 메뉴 트리, 게시판·그룹(있으면),
+ * 쓸 수 있는 도구와 선택지, 콘텐츠 타입 규격. 운영 비밀값(관리자 메일·추적 스크립트 등)은 담지 않는다.
+ */
+final class SiteSnapshotBuilder
+{
+    private const MAIN_ONLY_MENU = '__index__';
+
+    public function __construct(
+        private readonly SiteEditEngine $engine,
+        private readonly DomainSettingsService $settings,
+        private readonly BlockMutationInterface $blocks,
+        private readonly BlockPageQueryInterface $pages,
+        private readonly MenuTreeManagementInterface $tree,
+        private readonly BlockColumnBuilder $columns,
+        private readonly ContractRegistry $contracts
+    ) {
+    }
+
+    /** @return array<string, mixed> */
+    public function build(int $domainId, SiteEditActor $actor): array
+    {
+        $placements = $this->tree->listPlacements($domainId);
+        return [
+            'protocol_version' => SiteEditProtocol::VERSION,
+            'site_revision' => $this->engine->currentSiteRevision($domainId),
+            'site' => [
+                'config' => SiteConfigOperationHandler::pick($this->settings->getSiteConfig($domainId), SiteConfigOperationHandler::SITE_FIELDS),
+                'theme' => SiteConfigOperationHandler::pick($this->settings->getThemeConfig($domainId), SiteConfigOperationHandler::THEME_FIELDS),
+            ],
+            'blocks' => $this->blocks($domainId, $placements),
+            'menus' => array_map([$this, 'menu'], $placements),
+            'boards' => $this->boards($domainId),
+            'tools' => $this->engine->availableTools($domainId, $actor),
+            'content_types' => $this->contentTypes($domainId),
+        ];
+    }
+
+    /**
+     * @param list<MenuPlacementDescriptor> $placements
+     * @return array{positions:list<string>,slots:list<array<string,mixed>>,pages:list<array<string,mixed>>}
+     */
+    private function blocks(int $domainId, array $placements): array
+    {
+        $menuCodes = array_values(array_unique([self::MAIN_ONLY_MENU, ...array_map(static fn (MenuPlacementDescriptor $p): string => $p->menuCode, $placements)]));
+        $slots = [];
+        foreach (BlockRowService::VALID_POSITIONS as $position) {
+            foreach ([null, ...$menuCodes] as $menu) {
+                $rows = $this->blocks->listPositionRows($domainId, $position, $menu);
+                // 전역 자리는 비어 있어도 싣는다 — 새 행을 넣을 자리다. 메뉴 자리는 행이 있을 때만.
+                if ($rows === [] && $menu !== null) {
+                    continue;
+                }
+                $slots[] = [
+                    'slot' => $menu === null ? ['position' => $position] : ['position' => $position, 'menu' => $menu],
+                    'rows' => array_map([$this, 'row'], $rows),
+                ];
+            }
+        }
+        $pages = [];
+        foreach ($this->pages->listByDomain($domainId) as $page) {
+            $pages[] = [
+                'slot' => ['page_id' => $page->getPageId()],
+                'page_code' => $page->getPageCode(),
+                'title' => $page->getPageTitle(),
+                'url' => $page->getUrl(),
+                'is_active' => $page->isActive(),
+                'rows' => array_map([$this, 'row'], $this->blocks->listPageRows($domainId, $page->getPageId())),
+            ];
+        }
+        return ['positions' => BlockRowService::VALID_POSITIONS, 'slots' => $slots, 'pages' => $pages];
+    }
+
+    /** @return array<string, mixed> */
+    private function row(BlockRowSnapshot $row): array
+    {
+        $columns = [];
+        $hasInclude = false;
+        foreach (array_values($row->columns) as $index => $column) {
+            if (!is_array($column)) {
+                continue;
+            }
+            $type = (string) ($column['content_type'] ?? '');
+            $include = BlockColumnBuilder::isInclude($column);
+            $hasInclude = $hasInclude || $include;
+            $editable = !$include && ($type === 'html' || $this->columns->schemaFor($type) !== null);
+            $entry = ['index' => $index, 'content_type' => $type, 'editable' => $editable];
+            $config = is_array($column['content_config'] ?? null) ? $column['content_config'] : [];
+            if ($type === 'html') {
+                $entry['html'] = (string) ($config['html'] ?? '');
+                $entry['css'] = (string) ($config['css'] ?? '');
+            } elseif ($editable) {
+                $entry['config'] = $config;
+            }
+            $columns[] = $entry;
+        }
+        return [
+            'row_id' => $row->rowId,
+            'revision' => $row->revision,
+            'admin_title' => (string) ($row->row['admin_title'] ?? ''),
+            'is_active' => (bool) ($row->row['is_active'] ?? true),
+            'sort_order' => (int) ($row->row['sort_order'] ?? 0),
+            // include 칸이 든 행은 내용을 고칠 수 없고 이동·숨김·삭제는 최고관리자만.
+            'has_include' => $hasInclude,
+            'columns' => $columns,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function menu(MenuPlacementDescriptor $placement): array
+    {
+        $system = (int) ($placement->itemValues['is_system'] ?? 0) === 1;
+        return [
+            'placement_id' => $placement->placementId,
+            'menu_code' => $placement->menuCode,
+            'path_code' => $placement->pathCode,
+            'parent_code' => $placement->parentCode,
+            'depth' => $placement->depth,
+            'sort_order' => $placement->sortOrder,
+            'label' => $placement->label,
+            'url' => $placement->url,
+            'is_active' => (bool) ($placement->itemValues['is_active'] ?? true),
+            // 시스템·확장 메뉴는 이름·표시 여부만 고칠 수 있고, 시스템 메뉴는 뺄 수 없다.
+            'system' => $system,
+            'locked' => $system || (string) ($placement->itemValues['provider_type'] ?? 'core') !== 'core',
+        ];
+    }
+
+    /** @return array{groups:list<array<string,mixed>>,boards:list<array<string,mixed>>}|null 게시판 기능이 없으면 null */
+    private function boards(int $domainId): ?array
+    {
+        if (!$this->contracts->has(BoardManagementInterface::class) || !$this->contracts->has(BoardGroupQueryInterface::class)) {
+            return null;
+        }
+        /** @var BoardManagementInterface $boards */
+        $boards = $this->contracts->resolve(BoardManagementInterface::class);
+        /** @var BoardGroupQueryInterface $groups */
+        $groups = $this->contracts->resolve(BoardGroupQueryInterface::class);
+        $boardFields = ['board_description', 'list_level', 'read_level', 'write_level', 'comment_level', 'download_level',
+            'board_skin', 'per_page', 'notice_count', 'use_secret', 'use_comment', 'use_reaction', 'use_link', 'use_file'];
+        $list = [];
+        foreach ($boards->listBoards($domainId) as $board) {
+            if ((int) ($board->values['domain_id'] ?? $domainId) !== $domainId) {
+                continue; // 다른 사이트의 전역 게시판은 이 사이트에서 고칠 수 없다
+            }
+            $list[] = [
+                'board_id' => $board->boardId,
+                'board_slug' => $board->slug,
+                'board_name' => $board->name,
+                'group_id' => $board->groupId,
+                'is_active' => $board->active,
+                'article_count' => $board->articleCount,
+                'url' => '/board/' . $board->slug,
+                'settings' => array_intersect_key($board->values, array_flip($boardFields)),
+            ];
+        }
+        return [
+            'groups' => array_map(static fn ($g): array => ['group_id' => $g->groupId, 'group_slug' => $g->slug, 'group_name' => $g->name, 'is_active' => $g->active], $groups->listGroups($domainId)),
+            'boards' => $list,
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function contentTypes(int $domainId): array
+    {
+        $types = [['content_type' => 'html', 'editable' => true, 'note' => '정적 HTML·CSS 만(스크립트 불가). 칸 명세는 html_draft{request, html, css}.']];
+        foreach (array_keys(BlockRegistry::getContentTypes()) as $type) {
+            $type = (string) $type;
+            if ($type === 'html') {
+                continue;
+            }
+            $schema = $this->columns->schemaFor($type);
+            $types[] = $schema === null
+                ? ['content_type' => $type, 'editable' => false]
+                : ['content_type' => $type, 'editable' => true, 'schema' => $schema->describe($domainId, $type)];
+        }
+        return $types;
+    }
+}

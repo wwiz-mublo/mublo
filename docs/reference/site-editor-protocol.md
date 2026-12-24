@@ -1,0 +1,172 @@
+# 사이트 편집 프로토콜 (v1)
+
+외부 편집 앱(데스크톱 앱 등)이 Mublo 사이트의 블록·메뉴·사이트 설정·스킨·게시판을 고치는 HTTP 계약이다.
+앱은 사이트 상태를 읽고, **변경안**(JSON)을 보내 검증받고, 미리 본 뒤 적용한다. 적용한 묶음은 통째로 되돌릴 수 있다.
+
+- AI 는 앱 쪽에서 부른다. 서버는 변경안을 검증·적용만 하고 AI 를 부르지 않는다.
+- 앱 만드는 순서와 인증 구현은 [외부 편집 앱 만들기](../dev-guide/site-editor-client.md)를 본다.
+- 이 문서의 주소·필드·오류 코드는 `protocol_version` 1 안에서 유지한다. 깨는 변경은 버전을 올린다.
+
+## 흐름
+
+```
+GET  capabilities ─┐
+GET  snapshot      ├─ 읽기 (site_editor.read)
+                   │
+POST plans/validate ──→ change_set_id            (site_editor.plan)
+POST change-sets/{id}/preview ──→ preview_url    (site_editor.plan)
+     브라우저로 preview_url 열어 확인
+POST change-sets/{id}/apply                      (site_editor.apply)
+POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
+```
+
+묶음 상태: `validated` → `previewed` → `applied` → `restored`. 적용은 미리본 묶음만 된다.
+
+## 주소
+
+모두 사이트 도메인 아래 `/api/v1/site-editor/` 다. `{id}` 는 소문자 UUID.
+
+| 메서드 | 경로 | 범위 | 하는 일 |
+|---|---|---|---|
+| GET | `capabilities` | read | 프로토콜 버전·내 권한 범위·쓸 수 있는 도구와 선택지 |
+| GET | `snapshot` | read | 사이트 현재 상태 전체(변경안 작성 재료) |
+| GET | `change-sets?limit=20` | read | 최근 묶음 목록(1~100) |
+| GET | `change-sets/{id}` | read | 묶음 하나 — operation·결과 포함 |
+| POST | `plans/validate` | plan | 본문 = 변경안. 묶음을 만든다 |
+| POST | `change-sets/{id}/preview` | plan | 롤백되는 시험 적용 → 미리보기 토큰 |
+| POST | `change-sets/{id}/apply` | apply | 적용 |
+| POST | `change-sets/{id}/restore` | apply | 묶음 전체를 적용 전으로 |
+
+쿠키·세션·CSRF 토큰을 쓰지 않는다. 인증은 사이트가 켠 인증 어댑터가 요청마다 한다(헤더 형식은 어댑터가 정한다).
+모든 응답은 `Cache-Control: no-store` 다.
+
+## 응답 형식
+
+```json
+{"result": "success", "success": true, "message": "", "data": { ... }}
+{"result": "error", "success": false, "message": "사람이 읽는 설명", "data": {"error_code": "RESOURCE_REVISION_CONFLICT", "resource_id": "block_row:12"}}
+```
+
+`resource_id` 는 특정 자원 때문에 거절됐을 때만 온다. 앱은 `error_code` 로 분기하고 `message` 는 사용자에게 보여 준다.
+
+## 변경안
+
+```json
+{
+  "schema_version": 1,
+  "summary": "메인에 신상품 소개 추가, 커뮤니티 메뉴 이름 변경",
+  "observed_site_revision": 1234,
+  "operations": [
+    {"op_id": "op_01", "tool": "menu.add", "target": {"parent": null}, "input": {"label": "이벤트"}},
+    {"op_id": "op_02", "tool": "block.add", "target": {"slot": {"position": "index"}},
+     "input": {"columns": [{"content_type": "html", "html_draft": {"request": "신상품 소개", "html": "<section>…</section>", "css": ""}}]}}
+  ]
+}
+```
+
+- 최상위 키는 이 넷뿐이다. `summary` 500자 이하, `operations` 1~20개.
+- `op_id` 는 `op_01` 형식, 변경안 안에서 겹치지 않는다. 적용 순서는 배열 순서다.
+- 앞 operation 결과는 `{"$ref": "op_01.result.group_id"}` 로 가리킨다(새로 만든 그룹 ID 를 게시판 target 에 넣을 때 등).
+- `observed_site_revision` 은 앱이 읽은 스냅샷의 `site_revision` 을 적는 기록용이다. 충돌 판정은 서버가 미리보기 때 잡은 자원별 revision 으로 한다.
+- 같은 변경안을 다시 보내면 적용 전 묶음을 다시 쓴다(`reused: true`).
+
+### 도구
+
+`capabilities.tools[]` 가 실제 쓸 수 있는 목록이다. Board 가 꺼진 사이트에는 게시판 도구가 없다.
+각 도구의 `options` 는 고를 수 있는 값(스킨·레이아웃·게시판 그룹 등)이고, 거기 없는 값은 거절된다.
+
+| 도구 | target | input |
+|---|---|---|
+| `block.add` | `{slot}` | `{row?, columns: [칸 1~4], place?}` |
+| `block.update` | `{row}` | `{row?, columns?: [{index, ...}]}` |
+| `block.move` | `{row}` | `{slot?, place?}` — 같은 메뉴 범위 안에서 |
+| `block.toggle` | `{row}` | `{active}` |
+| `block.remove` | `{row}` | `{}` |
+| `block.duplicate` | `{row}` | `{slot?, place?}` — 없으면 바로 뒤 |
+| `menu.add` | `{parent: 배치ID\|null}` | `{label, url?, target?, visibility?, min_level?, show_on_pc?, show_on_mobile?, is_active?, icon?, place?}` |
+| `menu.update` | `{menu: 배치ID}` | menu.add 필드(place 제외) |
+| `menu.move` | `{menu: 배치ID}` | `{parent?, place?}` |
+| `menu.remove` | `{menu: 배치ID}` | `{}` — 트리에서만 빠지고 메뉴 항목은 남는다 |
+| `site.update` | `{}` | `{site_title?, site_subtitle?, primary_color?, layout_type?, layout_left_width?, layout_right_width?, sidebar_left_mobile?, sidebar_right_mobile?, layout_max_width?, content_max_width?, use_main_layout?, front_theme_default?}` |
+| `theme.apply` | `{}` | `{frame?, index?, member?, auth?, mypage?, policy?, search?}` |
+| `board_group.add` | `{}` | `{group_slug, group_name}` |
+| `board.add` | `{group: 그룹ID}` | `{board_slug, board_name, 설정?}` |
+| `board.update` | `{board: 게시판ID}` | `{board_name?, board_description?, group_id?, list_level?, read_level?, write_level?, …, board_skin?, per_page?, use_comment?, is_active?}` |
+
+**블록 자리(slot)** — `{"position": "index"}`, `{"position": "left", "menu": "community"}`, `{"page_id": 12}`.
+`menu` 가 `__index__` 이면 메인 화면 전용 자리다. 위치 이름은 `snapshot.blocks.positions` 에 있다.
+
+**순서(place)** — `{"before": 행ID}`, `{"after": 행ID}`, `{"index": 0}`. 없으면 자리의 끝. 메뉴도 같다(배치ID 기준).
+
+**블록 칸(columns)**
+
+- HTML 칸: `{"content_type": "html", "html_draft": {"request": "무엇을 만들었는지", "html": "...", "css": "..."}, "width": 50}`.
+  서버가 스크립트·위험 속성을 걸러 저장한다. 거르고 남은 게 의도와 다르면 `CONTENT_REJECTED` 다.
+- 다른 콘텐츠 타입: `{"content_type": "<타입>", "config": {...}}`. 받는 키는 `snapshot.content_types` 의 규격을 따른다. 규격이 없는 타입은 넣을 수 없다.
+- `block.update` 는 `index` 로 고칠 칸을 고르고, 준 칸만 바뀐다.
+
+### 막혀 있는 것
+
+- include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
+- 시스템 메뉴(`system: true`)는 트리에서 뺄 수 없고, 확장이 관리하는 메뉴(`locked: true`)와 함께 이름·표시 여부만 바꾼다.
+- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 로고 업로드, 게시판 삭제는 도구에 없다.
+
+## 스냅샷
+
+`GET snapshot` 의 `data`:
+
+| 키 | 내용 |
+|---|---|
+| `protocol_version`, `site_revision` | 변경안의 `observed_site_revision` 에 그대로 적는다 |
+| `site.config`, `site.theme` | `site.update`·`theme.apply` 가 고치는 값만 |
+| `blocks.positions` | 쓸 수 있는 위치 이름 |
+| `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
+| `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`)와 그 행 |
+| `menus[]` | 메인 메뉴 트리 배치(`placement_id`, `menu_code`, `parent_code`, `depth`, `label`, `url`, `system`, `locked` …). 메뉴 도구의 `menu`·`parent` 에는 `placement_id` 를 쓴다 |
+| `boards` | `{groups[], boards[]}` — 그룹(`group_id`, `group_slug`, `group_name`)과 게시판(`board_id`, `board_slug`, `group_id`, `article_count`, `settings` …). Board 가 없으면 `null` |
+| `tools` | 도구 → 선택지(capabilities 와 같다) |
+| `content_types` | 블록 칸 타입과 `config` 규격 |
+
+행: `row_id`, `revision`, `admin_title`, `is_active`, `sort_order`, `has_include`, `columns[{index, content_type, editable, html, css | config}]`.
+
+## 미리보기
+
+`preview` 응답:
+
+```json
+{"change_set_id": "…", "preview_token": "64자 hex", "preview_url": "/?_mublo_site_preview=…",
+ "expires_at": "2026-12-24 10:30:00", "results": {"op_01": {...}}, "warnings": [], "resources": ["menu_tree", "block_order:screen:index"]}
+```
+
+- `preview_url` 을 사이트 주소에 붙여 브라우저로 연다. 운영 DB 는 바뀌지 않는다.
+- 첫 요청에서 쿠키가 생겨 다른 페이지도 미리보기로 보이고, `?_mublo_site_preview=off` 로 끝난다.
+- 토큰은 30분(`capabilities.preview.ttl_minutes`) 뒤, 또는 묶음을 적용하면 끝난다.
+- 미리보기에서 새로 생길 행·게시판의 ID 는 0 이하 임시값이다. 적용 결과의 ID 를 쓴다.
+- 미리보기는 다시 부를 수 있다(새 토큰, 그 시점 기준으로 다시 계산).
+
+## 적용과 되돌리기
+
+- `apply` 는 미리본 묶음만 받는다. 미리본 뒤 누가 같은 자원을 고쳤으면 `RESOURCE_REVISION_CONFLICT` — 스냅샷을 다시 읽고 변경안을 새로 만든다.
+- 적용 한 번은 사이트 변경 기록 한 건이다(`correlation_id` = 묶음 ID).
+- `restore` 는 묶음 전체를 되돌린다. 적용 뒤 같은 자원을 누가 또 고쳤거나(예: 만든 게시판에 글이 생김) 되돌리기 기간(90일)이 지났으면 거절하고 아무것도 바꾸지 않는다.
+
+## 오류 코드
+
+| HTTP | 코드 | 뜻 · 앱이 할 일 |
+|---|---|---|
+| 503 | `SITE_EDITOR_UNAVAILABLE` | 사이트가 외부 편집 연결(인증 어댑터)을 켜지 않았다 |
+| 401·403 등 | 어댑터가 정한 코드 | 인증 실패. 코드·상태는 어댑터가 정한다 |
+| 403 | `CLIENT_DOMAIN_MISMATCH` | 다른 사이트용 인증이다 |
+| 403 | `SCOPE_REQUIRED` | 이 주소에 필요한 범위가 없다 |
+| 403 | `PERMISSION_DENIED` | 도구가 이 대상을 외부 앱에 허용하지 않는다(include 행 등) |
+| 404 | `DOMAIN_NOT_FOUND` · `CHANGE_SET_NOT_FOUND` | |
+| 409 | `CHANGE_SET_STATE_INVALID` | 상태가 맞지 않다(미리보기 전 적용, 두 번 적용 등) |
+| 409 | `RESOURCE_REVISION_CONFLICT` | 미리본 뒤 사이트가 바뀌었다 — 다시 읽고 새 변경안 |
+| 409 | `RESTORE_RESOURCE_CHANGED` | 적용 뒤 사이트가 바뀌어 되돌릴 수 없다 |
+| 410 | `RESTORE_EXPIRED` | 되돌리기 기간이 지났다 |
+| 422 | `PLAN_SCHEMA_INVALID` · `TOOL_NOT_SUPPORTED` · `OPERATION_INVALID` · `REFERENCE_INVALID` · `TARGET_NOT_FOUND` · `CONTENT_REJECTED` · `OPERATION_FAILED` | 변경안을 고쳐 다시 보낸다. `message` 를 AI 에 그대로 돌려줘도 된다 |
+| 500 | `TOOL_HANDLER_CONFLICT` | 같은 도구를 두 확장이 같은 우선순위로 등록했다 — 사이트 문제 |
+
+---
+
+[< 레퍼런스 목록](README.md)

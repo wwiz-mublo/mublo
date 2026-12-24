@@ -1081,6 +1081,28 @@ class Router
         ]);
 
         // --------------------------------------------
+        // 사이트 편집 API (데스크톱 편집 앱 등 외부 클라이언트)
+        //
+        // 인증은 확장이 bind 한 SiteEditorClientAuthenticatorInterface 가 한다(없으면 503).
+        // 쿠키·세션을 쓰지 않아 CSRF·세션 미들웨어에서 제외한다(ServiceProvider).
+        // 문서: docs/reference/site-editor-protocol.md
+        // --------------------------------------------
+        $siteEditor = \Mublo\Controller\Api\SiteEditorController::class;
+        $changeSet = '/api/v1/site-editor/change-sets/{id:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}';
+        foreach ([
+            ['GET', '/api/v1/site-editor/capabilities', 'capabilities'],
+            ['GET', '/api/v1/site-editor/snapshot', 'snapshot'],
+            ['GET', '/api/v1/site-editor/change-sets', 'history'],
+            ['POST', '/api/v1/site-editor/plans/validate', 'validate'],
+            ['GET', $changeSet, 'changeSet'],
+            ['POST', $changeSet . '/preview', 'preview'],
+            ['POST', $changeSet . '/apply', 'apply'],
+            ['POST', $changeSet . '/restore', 'restore'],
+        ] as [$httpMethod, $path, $action]) {
+            $r->addRoute($httpMethod, $path, ['controller' => $siteEditor, 'method' => $action, 'middleware' => []]);
+        }
+
+        // --------------------------------------------
         // 정적 파일 서빙 (ServeController)
         //
         // Plugin, Package, Views의 정적 파일 제공

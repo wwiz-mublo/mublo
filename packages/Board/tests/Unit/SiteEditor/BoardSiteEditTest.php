@@ -54,6 +54,18 @@ final class BoardSiteEditTest extends TestCase
         $this->notice = (int) $this->boards->ensureBoard(self::DOMAIN, 'notice', ['group_slug' => 'community', 'board_name' => '공지사항', 'placeholder_posts' => []])->get('board_id');
     }
 
+    public function testAvailableToolsOfferSkinsAndGroupsToChooseFrom(): void
+    {
+        $tools = $this->site->engine->availableTools(self::DOMAIN, SiteEditActor::api());
+
+        $this->assertSame([], $tools['board_group.add']);
+        $this->assertSame(['basic', 'gallery'], array_column($tools['board.add']['board_skin'], 'value'));
+        $this->assertSame(
+            [['value' => (string) $this->communityGroup, 'label' => '커뮤니티', 'description' => 'community']],
+            $tools['board.update']['group']
+        );
+    }
+
     public function testAddGroupAndBoardThenUpdateAndRestoreEverything(): void
     {
         $noticeBefore = $this->boards->getBoard(self::DOMAIN, $this->notice)?->values;

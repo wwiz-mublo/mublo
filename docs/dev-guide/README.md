@@ -39,13 +39,14 @@ Mublo Framework의 아키텍처를 이해하고, 패키지와 플러그인을 �
 16. [패키지 만들기](package-development.md) — 독립 애플리케이션 개발
 17. [플러그인 만들기](plugin-development.md) — Core 기능 확장 개발
 18. [확장 필수사항](extension-requirements.md) — 배포 전 지켜야 할 규범 (MUST/SHOULD)
+19. [외부 편집 앱 만들기](site-editor-client.md) — 데스크톱 앱 등이 사이트를 고치는 인증 어댑터와 흐름
 
 ### 품질
 
-19. [호환성 정책](../compatibility-policy.md) — 안정 API와 내부 API 구분
-20. [에러 처리 컨벤션](error-handling.md) — Result vs 예외, 계층별 경계 규칙
-21. [테스트](testing.md) — PHPUnit, 테스트 구조, 작성법
-22. [기여 가이드](contributing.md) — 코드 스타일, PR 규칙, 커밋 메시지
+20. [호환성 정책](../compatibility-policy.md) — 안정 API와 내부 API 구분
+21. [에러 처리 컨벤션](error-handling.md) — Result vs 예외, 계층별 경계 규칙
+22. [테스트](testing.md) — PHPUnit, 테스트 구조, 작성법
+23. [기여 가이드](contributing.md) — 코드 스타일, PR 규칙, 커밋 메시지
 
 ---
 

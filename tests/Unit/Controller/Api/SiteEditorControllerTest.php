@@ -1,0 +1,219 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Unit\Controller\Api;
+
+use Mublo\Contract\Block\BlockPageQueryInterface;
+use Mublo\Contract\SiteEditor\SiteEditorAuthenticationException;
+use Mublo\Contract\SiteEditor\SiteEditorClientAuthenticatorInterface;
+use Mublo\Contract\SiteEditor\SiteEditorClientIdentity;
+use Mublo\Controller\Api\SiteEditorController;
+use Mublo\Core\Context\Context;
+use Mublo\Core\Http\Request;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Core\Response\JsonResponse;
+use Mublo\Entity\Block\BlockPage;
+use Mublo\Entity\Domain\Domain;
+use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
+use Mublo\Service\SiteEditor\Preview\SitePreviewSubscriber;
+use Mublo\Service\SiteEditor\SiteEditProtocol;
+use Mublo\Service\SiteEditor\SiteSnapshotBuilder;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
+
+/** 외부 편집 앱 HTTP 경계 — 인증 seam·권한 범위·오류 상태와 묶음 수명주기. */
+final class SiteEditorControllerTest extends TestCase
+{
+    private const DOMAIN = 7;
+    private const ALL = [SiteEditProtocol::SCOPE_READ, SiteEditProtocol::SCOPE_PLAN, SiteEditProtocol::SCOPE_APPLY];
+
+    private SiteEditHarness $site;
+    private ContractRegistry $contracts;
+    private int $purges = 0;
+
+    protected function setUp(): void
+    {
+        $this->site = new SiteEditHarness();
+        $this->site->settings->seed(self::DOMAIN, 'site', ['site_title' => '옛 이름']);
+        $this->site->settings->seed(self::DOMAIN, 'theme', ['frame' => 'basic']);
+        $this->site->blocks->seed(self::DOMAIN, ['position' => 'index'], '상단 소개');
+        $this->contracts = new ContractRegistry();
+    }
+
+    public function testWithoutAnAuthenticatorTheApiIsUnavailable(): void
+    {
+        $response = $this->controller()->capabilities(...$this->request('GET'));
+
+        self::assertSame(503, $response->getStatusCode());
+        self::assertSame('SITE_EDITOR_UNAVAILABLE', self::data($response)['error_code']);
+    }
+
+    public function testAuthenticatorFailureKeepsItsOwnCodeAndStatus(): void
+    {
+        $this->contracts->bind(SiteEditorClientAuthenticatorInterface::class, new class implements SiteEditorClientAuthenticatorInterface {
+            public function authenticate(Request $request, Context $context): SiteEditorClientIdentity
+            {
+                throw new SiteEditorAuthenticationException('SIGNATURE_INVALID', '서명이 맞지 않습니다.', 401);
+            }
+        });
+
+        $response = $this->controller()->snapshot(...$this->request('GET'));
+
+        self::assertSame(401, $response->getStatusCode());
+        self::assertSame('SIGNATURE_INVALID', self::data($response)['error_code']);
+    }
+
+    public function testIdentityMustBelongToTheRequestedSiteAndCarryTheScope(): void
+    {
+        $this->authenticate(99, self::ALL);
+        self::assertSame('CLIENT_DOMAIN_MISMATCH', self::data($this->controller()->snapshot(...$this->request('GET')))['error_code']);
+
+        $this->contracts = new ContractRegistry();
+        $this->authenticate(self::DOMAIN, [SiteEditProtocol::SCOPE_READ]);
+        $denied = $this->controller()->validate(...$this->request('POST', $this->plan()));
+        self::assertSame(403, $denied->getStatusCode());
+        self::assertSame('SCOPE_REQUIRED', self::data($denied)['error_code']);
+        self::assertSame([], $this->site->engine->history(self::DOMAIN), '권한 없는 요청은 묶음을 남기지 않습니다.');
+    }
+
+    public function testCapabilitiesAndSnapshotDescribeWhatTheClientMayDo(): void
+    {
+        $this->authenticate(self::DOMAIN, [SiteEditProtocol::SCOPE_READ]);
+
+        $capabilities = $this->controller()->capabilities(...$this->request('GET'));
+        self::assertSame('no-store', $capabilities->getHeaders()['Cache-Control']);
+        $caps = self::data($capabilities);
+        self::assertSame(SiteEditProtocol::VERSION, $caps['protocol_version']);
+        self::assertSame([SiteEditProtocol::SCOPE_READ], $caps['scopes']);
+        $tools = array_column($caps['tools'], null, 'tool');
+        self::assertArrayHasKey('block.add', $tools);
+        self::assertArrayHasKey('site.update', $tools);
+        self::assertArrayNotHasKey('board.add', $tools, 'Board 가 없으면 게시판 도구도 없습니다.');
+        self::assertArrayHasKey('options', $tools['site.update']);
+
+        $snapshot = self::data($this->controller()->snapshot(...$this->request('GET')));
+        self::assertSame('옛 이름', $snapshot['site']['config']['site_title']);
+        self::assertNull($snapshot['boards']);
+        $top = array_values(array_filter($snapshot['blocks']['slots'], static fn (array $s): bool => $s['slot'] === ['position' => 'index']));
+        self::assertSame('상단 소개', $top[0]['rows'][0]['admin_title']);
+        self::assertSame('html', $top[0]['rows'][0]['columns'][0]['content_type']);
+        self::assertTrue($top[0]['rows'][0]['columns'][0]['editable']);
+    }
+
+    public function testFullLifecycleThroughTheHttpBoundary(): void
+    {
+        $this->authenticate(self::DOMAIN, self::ALL);
+        $api = $this->controller();
+
+        $validated = $api->validate(...$this->request('POST', $this->plan()));
+        self::assertTrue($validated->isSuccess(), (string) $validated->getMessage());
+        $id = self::data($validated)['change_set_id'];
+        self::assertSame(1, $this->purges, 'validate 는 만료 정리를 확률로 돌립니다.');
+
+        $preview = self::data($api->preview(...$this->request('POST', null, $id)));
+        self::assertSame('/?' . SitePreviewSubscriber::QUERY . '=' . $preview['preview_token'], $preview['preview_url']);
+        self::assertSame('옛 이름', $this->site->settings->getSiteConfig(self::DOMAIN)['site_title']);
+
+        self::assertTrue($api->apply(...$this->request('POST', null, $id))->isSuccess());
+        self::assertSame('새 이름', $this->site->settings->getSiteConfig(self::DOMAIN)['site_title']);
+
+        $again = $api->apply(...$this->request('POST', null, $id));
+        self::assertSame(409, $again->getStatusCode());
+        self::assertSame('CHANGE_SET_STATE_INVALID', self::data($again)['error_code']);
+
+        self::assertTrue($api->restore(...$this->request('POST', null, $id))->isSuccess());
+        self::assertSame('옛 이름', $this->site->settings->getSiteConfig(self::DOMAIN)['site_title']);
+
+        $history = self::data($api->history(...$this->request('GET')))['change_sets'];
+        self::assertSame('restored', $history[0]['status']);
+        self::assertSame('api', $history[0]['source']);
+        self::assertSame('restored', self::data($api->changeSet(...$this->request('GET', null, $id)))['status']);
+    }
+
+    public function testRejectionsMapToHttpStatuses(): void
+    {
+        $this->authenticate(self::DOMAIN, self::ALL);
+        $api = $this->controller();
+
+        $missing = $api->changeSet(...$this->request('GET', null, '00000000-0000-4000-8000-0000000000ff'));
+        self::assertSame(404, $missing->getStatusCode());
+        self::assertSame('CHANGE_SET_NOT_FOUND', self::data($missing)['error_code']);
+
+        $notJson = $api->validate(...$this->request('POST'));
+        self::assertSame(422, $notJson->getStatusCode());
+        self::assertSame('PLAN_SCHEMA_INVALID', self::data($notJson)['error_code']);
+
+        $unknown = $api->validate(...$this->request('POST', SiteEditHarness::plan([SiteEditHarness::op('op_01', 'page.publish', [])])));
+        self::assertSame(422, $unknown->getStatusCode());
+        self::assertSame('TOOL_NOT_SUPPORTED', self::data($unknown)['error_code']);
+    }
+
+    /** @return array<string,mixed> */
+    private static function data(JsonResponse $response): array
+    {
+        return $response->getData()['data'] ?? [];
+    }
+
+    /** @param list<string> $scopes */
+    private function authenticate(int $domainId, array $scopes): void
+    {
+        $this->contracts->bind(SiteEditorClientAuthenticatorInterface::class, new class ($domainId, $scopes) implements SiteEditorClientAuthenticatorInterface {
+            /** @param list<string> $scopes */
+            public function __construct(private readonly int $domainId, private readonly array $scopes)
+            {
+            }
+
+            public function authenticate(Request $request, Context $context): SiteEditorClientIdentity
+            {
+                return new SiteEditorClientIdentity($this->domainId, 'desktop-test', $this->scopes);
+            }
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private function plan(): array
+    {
+        return SiteEditHarness::plan([SiteEditHarness::op('op_01', 'site.update', [], ['site_title' => '새 이름'])]);
+    }
+
+    /**
+     * @param array<string,mixed>|null $json
+     * @return array{0:Request,1:Context,2?:array<string,string>}
+     */
+    private function request(string $method, ?array $json = null, ?string $id = null): array
+    {
+        $request = new Request($method, '/api/v1/site-editor/test');
+        $request->setJsonInput($json);
+        $context = new Context($request);
+        $context->setDomainInfo(Domain::fromArray(['domain_id' => self::DOMAIN, 'domain' => 'example.test']));
+        return $id === null ? [$request, $context] : [$request, $context, ['id' => $id]];
+    }
+
+    private function controller(): SiteEditorController
+    {
+        $pages = new class implements BlockPageQueryInterface {
+            public function listByDomain(int $domainId): array
+            {
+                return [];
+            }
+
+            public function findActiveByCode(int $domainId, string $pageCode): ?BlockPage
+            {
+                return null;
+            }
+        };
+        $snapshots = new SiteSnapshotBuilder(
+            $this->site->engine,
+            $this->site->settings,
+            $this->site->blocks,
+            $pages,
+            $this->site->menus,
+            new BlockColumnBuilder(SiteEditHarness::passThroughHtml()),
+            $this->contracts
+        );
+        return new SiteEditorController($this->contracts, $this->site->engine, $snapshots, function (): int {
+            $this->purges++;
+            return 1;
+        });
+    }
+}

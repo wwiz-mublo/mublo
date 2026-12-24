@@ -896,6 +896,8 @@ class ServiceProvider
             $csrf = new CsrfMiddleware($c->get(CsrfManager::class));
             // Core CSRF 예외 경로
             $csrf->addExcludePath('/api/track/');
+            // 사이트 편집 API — 쿠키가 아닌 요청 서명·토큰으로 인증한다(SiteEditorController)
+            $csrf->addExcludePath('/api/v1/site-editor/');
             return $csrf;
         });
 
@@ -905,9 +907,12 @@ class ServiceProvider
         // SessionMiddleware 만 빠져 있으면 확장이 has() 로 물었을 때 CsrfMiddleware 와
         // 결과가 갈린다(PSR-11 has 는 명시 등록만 true). 실제로 PG 플러그인들이
         // has() 가드 안에서 addExcludePath 를 호출하다 통째로 무시된 적이 있다.
-        $container->singleton(SessionMiddleware::class, fn (DependencyContainer $c) =>
-            new SessionMiddleware($c->get(SessionManager::class))
-        );
+        $container->singleton(SessionMiddleware::class, function (DependencyContainer $c) {
+            $session = new SessionMiddleware($c->get(SessionManager::class));
+            // 사이트 편집 API 는 세션을 쓰지 않는다 — 외부 앱 요청마다 세션을 만들지 않는다
+            $session->addExcludePath('/api/v1/site-editor/');
+            return $session;
+        });
 
         // ====================================
         // 5. Rendering

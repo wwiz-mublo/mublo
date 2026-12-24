@@ -25,6 +25,22 @@ final class SiteConfigSiteEditTest extends TestCase
         $this->site->settings->seed(self::DOMAIN, 'theme', ['admin' => 'basic', 'frame' => 'retro']);
     }
 
+    public function testToolOptionsListChoicesAndMarkTheCurrentSkin(): void
+    {
+        $tools = $this->site->engine->availableTools(self::DOMAIN, SiteEditActor::api());
+
+        $this->assertContains('left-sidebar', array_column($tools['site.update']['layout_type'], 'value'));
+        $this->assertSame(['auto', 'light', 'dark'], array_column($tools['site.update']['front_theme_default'], 'value'));
+        $frames = array_column($tools['theme.apply']['frame'], null, 'value');
+        $this->assertArrayHasKey('basic', $frames, '설치된 프레임 스킨을 고를 수 있습니다.');
+        $this->assertFalse($frames['basic']['current'] ?? false, '현재 값(retro)이 아닌 스킨은 current 가 아닙니다.');
+        foreach ($tools['theme.apply'] as $choices) {
+            foreach ($choices as $choice) {
+                $this->assertStringStartsNotWith('super_', $choice['value'], '최고관리자 전용 스킨은 외부 앱에 보이지 않습니다.');
+            }
+        }
+    }
+
     public function testPreviewKeepsSettingsAndApplyThenRestoreReturnsTheSameScreen(): void
     {
         $siteBefore = $this->site->settings->getSiteConfig(self::DOMAIN);

@@ -187,7 +187,7 @@ final class BlockColumnBuilder
         }
     }
 
-    private function schemaFor(string $type): ?SiteEditorContentSchemaInterface
+    public function schemaFor(string $type): ?SiteEditorContentSchemaInterface
     {
         if ($this->registry === null) {
             return null;

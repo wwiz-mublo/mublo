@@ -11,6 +11,7 @@ use Mublo\Contract\SiteEditor\SiteEditContext;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
 use Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException;
 use Mublo\Contract\SiteEditor\SiteEditorOperationResult;
+use Mublo\Contract\SiteEditor\SiteEditorToolOptionsInterface;
 use Mublo\Core\Result\Result;
 
 /**
@@ -28,7 +29,7 @@ use Mublo\Core\Result\Result;
  *
  * 저장은 Board 계약(BoardProvisioningInterface·BoardManagementInterface)으로 한다.
  */
-final class BoardSiteEditHandler implements SiteEditorOperationHandlerInterface
+final class BoardSiteEditHandler implements SiteEditorOperationHandlerInterface, SiteEditorToolOptionsInterface
 {
     public const TOOLS = ['board_group.add', 'board.add', 'board.update'];
 
@@ -59,6 +60,21 @@ final class BoardSiteEditHandler implements SiteEditorOperationHandlerInterface
     public function priority(): int
     {
         return 0;
+    }
+
+    public function toolOptions(string $tool, int $domainId): array
+    {
+        if (!in_array($tool, ['board.add', 'board.update'], true)) {
+            return [];
+        }
+        return [
+            'board_skin' => array_map(static fn (string $skin): array => ['value' => $skin, 'label' => $skin], $this->skins),
+            // board.add 의 target.group, board.update 의 group_id 에 쓰는 그룹 ID
+            'group' => array_map(
+                static fn (\Mublo\Contract\Board\BoardGroupDescriptor $g): array => ['value' => (string) $g->groupId, 'label' => $g->name, 'description' => $g->slug],
+                $this->groups->listGroups($domainId)
+            ),
+        ];
     }
 
     public function validate(array $operation, SiteEditContext $context): array
