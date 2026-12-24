@@ -1,0 +1,117 @@
+<?php
+declare(strict_types=1);
+
+namespace Mublo\Service\SiteEditor;
+
+use Mublo\Contract\SiteEditor\SiteEditContext;
+use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
+use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
+
+/**
+ * 도구 handler 와 자원 복원 handler 를 찾는다.
+ *
+ * 코어 도구(block.*)는 생성자로 받고, 패키지·플러그인 도구는 ContractRegistry 의
+ * `register(SiteEditorOperationHandlerInterface::class, $key, $impl)` 로 받는다.
+ * 같은 도구를 여러 handler 가 지원하면 priority() 가 큰 쪽이 맡고, 같으면 설치 구성 오류로 거절한다.
+ */
+final class SiteEditHandlerRegistry
+{
+    /** @var list<SiteEditorOperationHandlerInterface> */
+    private array $coreHandlers;
+    /** @var list<SiteEditorResourceRestoreHandlerInterface> */
+    private array $coreRestoreHandlers;
+
+    public function __construct(
+        BlockOperationHandler $blockHandler,
+        BlockResourceRestoreHandler $blockRestoreHandler,
+        private readonly ?ContractRegistry $registry = null
+    ) {
+        $this->coreHandlers = [$blockHandler];
+        $this->coreRestoreHandlers = [$blockRestoreHandler];
+    }
+
+    /**
+     * @param array<string, mixed> $operation
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    public function handlerFor(string $tool, array $operation, SiteEditContext $context): SiteEditorOperationHandlerInterface
+    {
+        $best = null;
+        $bestPriority = null;
+        $tie = false;
+        foreach ($this->operationHandlers() as $handler) {
+            if (!$handler->supports($tool, $operation, $context)) {
+                continue;
+            }
+            $priority = $handler->priority();
+            if ($bestPriority === null || $priority > $bestPriority) {
+                $best = $handler;
+                $bestPriority = $priority;
+                $tie = false;
+            } elseif ($priority === $bestPriority) {
+                $tie = true;
+            }
+        }
+        if ($best === null) {
+            throw SiteEditRejection::of(SiteEditErrorCode::TOOL_NOT_SUPPORTED, "이 사이트에서 처리할 수 없는 도구입니다: {$tool}");
+        }
+        if ($tie) {
+            throw SiteEditRejection::of(SiteEditErrorCode::TOOL_HANDLER_CONFLICT, "도구 {$tool} 를 같은 우선순위로 처리하는 handler 가 둘 이상입니다.");
+        }
+        return $best;
+    }
+
+    /** @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException */
+    public function restoreHandlerFor(string $resourceType, string $resourceId): SiteEditorResourceRestoreHandlerInterface
+    {
+        $found = [];
+        foreach ($this->restoreHandlers() as $handler) {
+            if ($handler->supportsResource($resourceType)) {
+                $found[] = $handler;
+            }
+        }
+        if (count($found) !== 1) {
+            throw SiteEditRejection::of(
+                $found === [] ? SiteEditErrorCode::TOOL_NOT_SUPPORTED : SiteEditErrorCode::TOOL_HANDLER_CONFLICT,
+                "자원 {$resourceType} 를 되돌릴 handler 를 하나로 정할 수 없습니다.",
+                $resourceId
+            );
+        }
+        return $found[0];
+    }
+
+    /** @return list<SiteEditorOperationHandlerInterface> */
+    private function operationHandlers(): array
+    {
+        return [...$this->coreHandlers, ...$this->registered(SiteEditorOperationHandlerInterface::class)];
+    }
+
+    /** @return list<SiteEditorResourceRestoreHandlerInterface> */
+    private function restoreHandlers(): array
+    {
+        return [...$this->coreRestoreHandlers, ...$this->registered(SiteEditorResourceRestoreHandlerInterface::class)];
+    }
+
+    /**
+     * @template T of object
+     * @param class-string<T> $contract
+     * @return list<T>
+     */
+    private function registered(string $contract): array
+    {
+        if ($this->registry === null) {
+            return [];
+        }
+        $handlers = [];
+        foreach ($this->registry->keys($contract) as $key) {
+            $handler = $this->registry->get($contract, $key);
+            if ($handler instanceof $contract) {
+                $handlers[] = $handler;
+            }
+        }
+        return $handlers;
+    }
+}
