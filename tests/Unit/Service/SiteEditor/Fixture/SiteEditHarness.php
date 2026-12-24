@@ -1,0 +1,82 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Unit\Service\SiteEditor\Fixture;
+
+use Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Infrastructure\Database\Database;
+use Mublo\Repository\SiteEditor\ChangeSetRepository;
+use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
+use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
+use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
+use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
+use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
+use Mublo\Service\SiteEditor\SiteEditActor;
+use Mublo\Service\SiteEditor\SiteEditEngine;
+use Mublo\Service\SiteEditor\SiteEditHandlerRegistry;
+use PHPUnit\Framework\Assert;
+
+/**
+ * 코어 도구 전부와 SQLite 저장 대역으로 엔진을 세운다. 패키지 도구는 ContractRegistry 로 더한다.
+ */
+final class SiteEditHarness
+{
+    public readonly Database $db;
+    public readonly SqliteBlockStore $blocks;
+    public readonly SqliteMenuStore $menus;
+    public readonly SqliteSiteSettings $settings;
+    public readonly SqliteMutationRecorder $recorder;
+    public readonly SiteEditEngine $engine;
+
+    public function __construct(?ContractRegistry $registry = null, ?Database $db = null)
+    {
+        $this->db = $db ?? SiteEditSqlite::create();
+        $this->blocks = new SqliteBlockStore($this->db);
+        $this->menus = new SqliteMenuStore($this->db);
+        $this->settings = new SqliteSiteSettings($this->db);
+        $this->recorder = new SqliteMutationRecorder($this->db);
+        $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
+            new BlockOperationHandler($this->blocks, new BlockColumnBuilder()),
+            new BlockResourceRestoreHandler($this->blocks, $this->blocks),
+            new MenuOperationHandler($this->menus, $this->menus, $this->menus),
+            new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),
+            new SiteConfigOperationHandler($this->settings),
+            new SiteConfigResourceRestoreHandler($this->settings),
+            $registry
+        ), $this->recorder);
+    }
+
+    /** 검증·미리보기·적용을 차례로 하고 변경 묶음 ID 를 돌려준다. @param list<array<string,mixed>> $operations */
+    public function applied(int $domainId, array $operations, SiteEditActor $actor): string
+    {
+        $id = $this->engine->validate($domainId, self::plan($operations), $actor)['change_set_id'];
+        $this->engine->preview($domainId, $id, $actor);
+        $this->engine->apply($domainId, $id, $actor);
+        return $id;
+    }
+
+    /** @param list<array<string,mixed>> $operations @return array<string,mixed> */
+    public static function plan(array $operations): array
+    {
+        return ['schema_version' => 1, 'operations' => $operations];
+    }
+
+    /** @param array<string,mixed> $target @param array<string,mixed> $input @return array<string,mixed> */
+    public static function op(string $id, string $tool, array $target, array $input = []): array
+    {
+        return ['op_id' => $id, 'tool' => $tool, 'target' => $target, 'input' => $input];
+    }
+
+    public static function assertRejected(string $code, callable $work): void
+    {
+        try {
+            $work();
+            Assert::fail("{$code} 로 거절되어야 합니다.");
+        } catch (SiteEditorOperationRejectedException $e) {
+            Assert::assertSame($code, $e->errorCode, $e->getMessage());
+        }
+    }
+}

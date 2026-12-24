@@ -33,6 +33,10 @@ use Mublo\Packages\Board\Api\BoardProvisioningGateway;
 use Mublo\Packages\Board\Api\BoardManagementGateway;
 use Mublo\Packages\Board\Api\BoardGroupQueryGateway;
 use Mublo\Packages\Board\Api\BoardGroupManagementGateway;
+use Mublo\Packages\Board\SiteEditor\BoardSiteEditHandler;
+use Mublo\Packages\Board\SiteEditor\BoardSiteEditRestoreHandler;
+use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
 use Mublo\Enum\Block\BlockContentKind;
 use Mublo\Infrastructure\Database\Database;
 use Mublo\Infrastructure\Storage\FileUploader;
@@ -465,6 +469,28 @@ class BoardProvider implements ExtensionProviderInterface, InstallableExtensionI
             fn(): BoardGroupManagementGateway => new BoardGroupManagementGateway(
                 $container->get(BoardGroupService::class),
                 $container->get(BoardGroupRepository::class)
+            )
+        );
+
+        // 사이트 편집 엔진의 게시판 도구(board_group.add·board.add·board.update)와 되돌리기.
+        // Closure = 지연 생성. 엔진이 변경안을 처리할 때만 만들어진다.
+        $container->get(ContractRegistry::class)->register(
+            SiteEditorOperationHandlerInterface::class,
+            'board',
+            fn(): BoardSiteEditHandler => new BoardSiteEditHandler(
+                $container->get(ContractRegistry::class)->resolve(BoardProvisioningInterface::class),
+                $container->get(ContractRegistry::class)->resolve(BoardManagementInterface::class),
+                $container->get(ContractRegistry::class)->resolve(BoardGroupQueryInterface::class),
+                array_values(array_map('strval', array_keys($container->get(BoardConfigService::class)->getAvailableSkins())))
+            )
+        );
+        $container->get(ContractRegistry::class)->register(
+            SiteEditorResourceRestoreHandlerInterface::class,
+            'board',
+            fn(): BoardSiteEditRestoreHandler => new BoardSiteEditRestoreHandler(
+                $container->get(ContractRegistry::class)->resolve(BoardManagementInterface::class),
+                $container->get(ContractRegistry::class)->resolve(BoardGroupQueryInterface::class),
+                $container->get(ContractRegistry::class)->resolve(BoardGroupManagementInterface::class)
             )
         );
 
