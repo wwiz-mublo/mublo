@@ -11,11 +11,14 @@ use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
+use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use Mublo\Service\SiteEditor\SiteEditHandlerRegistry;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditSqlite;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteBlockStore;
+use Tests\Unit\Service\SiteEditor\Fixture\SqliteMenuStore;
 
 final class SiteEditHandlerRegistryTest extends TestCase
 {
@@ -39,20 +42,24 @@ final class SiteEditHandlerRegistryTest extends TestCase
     public function testSamePriorityIsAConfigurationError(): void
     {
         $registry = new ContractRegistry();
-        $registry->register(SiteEditorOperationHandlerInterface::class, 'a', $this->handler('menu.update', 5));
-        $registry->register(SiteEditorOperationHandlerInterface::class, 'b', $this->handler('menu.update', 5));
+        $registry->register(SiteEditorOperationHandlerInterface::class, 'a', $this->handler('board.update', 5));
+        $registry->register(SiteEditorOperationHandlerInterface::class, 'b', $this->handler('board.update', 5));
 
-        $this->assertCode(SiteEditErrorCode::TOOL_HANDLER_CONFLICT, fn () => $this->registry($registry)->handlerFor('menu.update', [], $this->context));
+        $this->assertCode(SiteEditErrorCode::TOOL_HANDLER_CONFLICT, fn () => $this->registry($registry)->handlerFor('board.update', [], $this->context));
         $this->assertCode(SiteEditErrorCode::TOOL_NOT_SUPPORTED, fn () => $this->registry($registry)->handlerFor('theme.apply', [], $this->context));
-        $this->assertCode(SiteEditErrorCode::TOOL_NOT_SUPPORTED, fn () => $this->registry($registry)->restoreHandlerFor('menu', 'menu:1'));
+        $this->assertCode(SiteEditErrorCode::TOOL_NOT_SUPPORTED, fn () => $this->registry($registry)->restoreHandlerFor('board', 'board:1'));
     }
 
     private function registry(?ContractRegistry $registry): SiteEditHandlerRegistry
     {
-        $store = new SqliteBlockStore(SiteEditSqlite::create());
+        $db = SiteEditSqlite::create();
+        $store = new SqliteBlockStore($db);
+        $menus = new SqliteMenuStore($db);
         return new SiteEditHandlerRegistry(
             new BlockOperationHandler($store, new BlockColumnBuilder()),
             new BlockResourceRestoreHandler($store, $store),
+            new MenuOperationHandler($menus, $menus, $menus),
+            new MenuResourceRestoreHandler($menus, $menus, $menus),
             $registry
         );
     }
