@@ -104,6 +104,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 
 - HTML 칸: `{"content_type": "html", "html_draft": {"request": "무엇을 만들었는지", "html": "...", "css": "..."}, "width": 50}`.
   서버가 스크립트·위험 속성을 걸러 저장한다. 거르고 남은 게 의도와 다르면 `CONTENT_REJECTED` 다.
+  쓸 수 있는 태그·CSS 속성·@규칙은 `snapshot.content_types` 에서 `html` 의 `rules` 에 있다. 규칙 밖이라 버린 내용은 미리보기·적용 응답의 `warnings` 로 알린다.
 - 다른 콘텐츠 타입: `{"content_type": "<타입>", "config": {...}}`. 받는 키는 `snapshot.content_types` 의 규격을 따른다. 규격이 없는 타입은 넣을 수 없다.
 - `block.update` 는 `index` 로 고칠 칸을 고르고, 준 칸만 바뀐다.
 

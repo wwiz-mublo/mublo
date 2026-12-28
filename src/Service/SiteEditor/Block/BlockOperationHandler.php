@@ -173,8 +173,9 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
         $slotBefore = $this->slotIds($domainId, $slot);
         $specs = (array) $input['columns'];
         $columns = [];
+        $warnings = [];
         foreach (array_values($specs) as $index => $spec) {
-            $columns[] = $this->columns->build($domainId, $scopeKey . ':' . $index, $spec, $index);
+            $columns[] = $this->columns->build($domainId, $scopeKey . ':' . $index, $spec, $index, $warnings);
         }
         // 칸 수와 자리는 변경안의 row 값보다 우선한다. 저장 경로의 폼 정규화는 빠진 불린을 0 으로
         // 채우므로, 변경안이 말하지 않으면 보이는 행(is_active 1)으로 만든다.
@@ -185,7 +186,7 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
         return $this->result(['row_id' => $rowId], [
             $this->rowChange($domainId, $rowId, null),
             $this->slotChange($domainId, $slot, $slotBefore),
-        ]);
+        ], $warnings);
     }
 
     /** @param array<string, mixed> $input */
@@ -194,6 +195,7 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
         $domainId = $context->domainId;
         $this->assertIncludeRule('block.update', $row, $context);
         $columns = null;
+        $warnings = [];
         if (array_key_exists('columns', $input)) {
             $columns = array_values($row->columns);
             foreach ((array) $input['columns'] as $spec) {
@@ -201,7 +203,7 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
                 if (!isset($columns[$index])) {
                     throw $this->invalid("{$index}번 칸이 없습니다.");
                 }
-                $columns[$index] = $this->columns->patch($domainId, $scopeKey . ':' . $row->rowId . ':' . $index, $columns[$index], $spec);
+                $columns[$index] = $this->columns->patch($domainId, $scopeKey . ':' . $row->rowId . ':' . $index, $columns[$index], $spec, $warnings);
             }
         }
         $this->ensure($this->blocks->updateRow(
@@ -216,7 +218,7 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
         return $this->result(['row_id' => $row->rowId], [
             $this->rowChange($domainId, $row->rowId, $row),
             $this->slotChange($domainId, BlockSlot::ofRow($row), $this->slotIds($domainId, BlockSlot::ofRow($row))),
-        ]);
+        ], $warnings);
     }
 
     /** @param array<string, mixed> $input */
@@ -463,9 +465,9 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
      * @param array<string, mixed> $result
      * @param list<array<string, mixed>> $changes
      */
-    private function result(array $result, array $changes): SiteEditorOperationResult
+    private function result(array $result, array $changes, array $warnings = []): SiteEditorOperationResult
     {
-        return new SiteEditorOperationResult($result, $changes);
+        return new SiteEditorOperationResult($result, $changes, array_values(array_unique($warnings)));
     }
 
     /** @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException */

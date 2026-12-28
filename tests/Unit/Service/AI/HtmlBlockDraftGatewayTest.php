@@ -49,6 +49,18 @@ final class HtmlBlockDraftGatewayTest extends TestCase
         $this->assertArrayNotHasKey('behavior', $prompts['schema']['properties']);
     }
 
+    public function testKeepsPreformattedTextAndReportsRemovedTags(): void
+    {
+        $result = $this->gateway->finalize(1, 'k', '지도', [
+            'html' => "<div class=\"map\"><pre class=\"art\">  .:+#\n +@@   #</pre><svg><path/></svg></div>",
+            'css' => '.art { animation: glow 2s infinite; } @keyframes glow { to { opacity: .5; } }',
+        ]);
+
+        $this->assertStringContainsString("<pre class=\"art\">  .:+#\n +@@   #</pre>", $result['html']);
+        $this->assertStringContainsString('@keyframes', $result['css']);
+        $this->assertSame('허용되지 않는 태그를 제외했습니다: svg, path', $result['warnings'][0]);
+    }
+
     public function testFinalizeSanitizesScopesAndNeverAddsScript(): void
     {
         $result = $this->gateway->finalize(1, 'html_draft:abc', '프로모션', [
