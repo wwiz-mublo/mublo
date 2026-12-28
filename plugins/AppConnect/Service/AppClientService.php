@@ -48,13 +48,34 @@ class AppClientService
         return ['client_id' => $clientId, 'secret' => $secret, 'name' => $name];
     }
 
-    /** @return list<array<string, mixed>> permissions = 화면에 보여 줄 권한 설명 */
-    public function list(int $domainId): array
+    /**
+     * @param array{status:string,permission:string,search_field:string,search_keyword:string} $filters
+     * @return array{items:list<array<string, mixed>>,pagination:array{totalItems:int,currentPage:int,totalPages:int,perPage:int}}
+     *         items 의 permissions = 화면에 보여 줄 권한 설명
+     */
+    public function list(int $domainId, array $filters, int $page, int $perPage, string $sort, string $order): array
     {
-        return array_map(
-            static fn (array $row): array => $row + ['permissions' => PermissionCatalog::describe(self::decodeScopes((string) $row['scopes']))],
-            $this->clients->listByDomain($domainId)
+        $perPage = max(1, min($perPage, 100));
+        $found = $this->clients->search(
+            $domainId,
+            $filters + (PermissionCatalog::levelScopes($filters['permission']) ?? []),
+            $page,
+            $perPage,
+            $sort,
+            $order
         );
+        return [
+            'items' => array_map(
+                static fn (array $row): array => $row + ['permissions' => PermissionCatalog::describe(self::decodeScopes((string) $row['scopes']))],
+                $found['items']
+            ),
+            'pagination' => [
+                'totalItems' => $found['total'],
+                'currentPage' => $found['page'],
+                'totalPages' => max(1, (int) ceil($found['total'] / $perPage)),
+                'perPage' => $perPage,
+            ],
+        ];
     }
 
     public function revoke(int $domainId, string $clientId): bool

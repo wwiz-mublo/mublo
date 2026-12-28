@@ -7,6 +7,8 @@ use Mublo\Infrastructure\Database\Database;
 
 class AppClientRepository
 {
+    private const SORT_FIELDS = ['name', 'created_at', 'last_used_at'];
+
     public function __construct(private readonly Database $db)
     {
     }
@@ -21,15 +23,49 @@ class AppClientRepository
         );
     }
 
-    /** @return list<array<string, mixed>> 비밀값은 빼고 돌려준다 */
-    public function listByDomain(int $domainId): array
+    /**
+     * 정렬을 고르지 않으면 연결된 앱을 먼저, 최근 등록 순으로 돌려준다.
+     *
+     * @param array{status?:string,with?:list<string>,without?:list<string>,search_field?:string,search_keyword?:string} $filters
+     * @return array{items:list<array<string, mixed>>,total:int,page:int} 비밀값은 빼고 돌려준다. page 는 있는 쪽으로 맞춘 값
+     */
+    public function search(int $domainId, array $filters, int $page, int $perPage, string $sort = '', string $order = 'DESC'): array
     {
-        return array_values($this->db->select(
-            'SELECT client_id, name, scopes, created_at, last_used_at, revoked_at
-             FROM plugin_app_connect_clients WHERE domain_id = ?
-             ORDER BY (revoked_at IS NOT NULL), id DESC',
-            [$domainId]
-        ));
+        $where = 'domain_id = ?';
+        $bindings = [$domainId];
+        $where .= match ($filters['status'] ?? '') {
+            'active' => ' AND revoked_at IS NULL',
+            'revoked' => ' AND revoked_at IS NOT NULL',
+            default => '',
+        };
+        foreach (['with' => 'LIKE', 'without' => 'NOT LIKE'] as $key => $operator) {
+            foreach ($filters[$key] ?? [] as $scope) {
+                $where .= " AND scopes {$operator} ?";
+                $bindings[] = '%"' . addcslashes($scope, '%_\\') . '"%';
+            }
+        }
+        $keyword = $filters['search_keyword'] ?? '';
+        if ($keyword !== '') {
+            // client_id 는 ascii 라 한글 검색어와 비교하려면 문자셋을 맞춰야 한다
+            $columns = ['name' => 'name', 'client_id' => 'CONVERT(client_id USING utf8mb4)'];
+            $targets = isset($columns[$filters['search_field'] ?? '']) ? [$columns[$filters['search_field']]] : array_values($columns);
+            $where .= ' AND (' . implode(' OR ', array_map(static fn (string $column): string => "{$column} LIKE ?", $targets)) . ')';
+            array_push($bindings, ...array_fill(0, count($targets), '%' . addcslashes($keyword, '%_\\') . '%'));
+        }
+
+        $total = (int) ($this->db->selectOne("SELECT COUNT(*) AS cnt FROM plugin_app_connect_clients WHERE {$where}", $bindings)['cnt'] ?? 0);
+        $page = max(1, min($page, (int) ceil($total / $perPage)));
+        $orderBy = in_array($sort, self::SORT_FIELDS, true)
+            ? $sort . ($order === 'ASC' ? ' ASC' : ' DESC') . ', id DESC'
+            : '(revoked_at IS NOT NULL), id DESC';
+        $offset = ($page - 1) * $perPage;
+        $items = $this->db->select(
+            "SELECT client_id, name, scopes, created_at, last_used_at, revoked_at
+             FROM plugin_app_connect_clients WHERE {$where}
+             ORDER BY {$orderBy} LIMIT {$perPage} OFFSET {$offset}",
+            $bindings
+        );
+        return ['items' => array_values($items), 'total' => $total, 'page' => $page];
     }
 
     public function create(
