@@ -243,7 +243,11 @@ final class SqliteBlockStore implements BlockMutationInterface, BlockRestoreInte
     private function recordRow(int $domainId, int $rowId, ?SiteMutationContext $context): void
     {
         $row = $this->getRow($domainId, $rowId);
-        $context?->changed('block_row:' . $rowId, 'block', SiteMutationFingerprint::hash($row === null ? [] : ['row' => $row->row, 'columns' => $row->columns]));
+        $context?->changed('block_row:' . $rowId, 'block', SiteMutationFingerprint::hash($row === null ? [] : [
+            // 실제 저장 경로처럼 수정할 때마다 오르는 revision 이 지문에 들어간다 — 내용이 같아져도 지문은 다르다.
+            'row' => ['revision_no' => $row->revision] + $row->row,
+            'columns' => $row->columns,
+        ]));
     }
 
     /** @param array<string,mixed> $slot */

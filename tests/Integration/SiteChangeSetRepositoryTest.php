@@ -61,6 +61,12 @@ final class SiteChangeSetRepositoryTest extends DatabaseTestCase
         $this->assertSame(['block_row:1', 'block_order:screen:index'], array_column($resources, 'resource_id'));
         $this->assertSame(['before' => ['row_ids' => [1]]], $resources[1]['change']);
         $this->assertNull($resources[1]['after_fingerprint']);
+
+        $this->repository->replaceAfterFingerprint(2, 'block_row:1', str_repeat('b', 64), str_repeat('c', 64));
+        $this->repository->replaceAfterFingerprint(1, 'block_row:1', str_repeat('d', 64), str_repeat('c', 64));
+        $this->assertSame(str_repeat('b', 64), $this->repository->findResources(1, self::ID)[0]['after_fingerprint'], '다른 사이트나 다른 지문이면 그대로다');
+        $this->repository->replaceAfterFingerprint(1, 'block_row:1', str_repeat('b', 64), str_repeat('c', 64));
+        $this->assertSame([str_repeat('c', 64), null], array_column($this->repository->findResources(1, self::ID), 'after_fingerprint'));
     }
 
     public function testPreviewsExpireAndOldAppliedSetsAreArchived(): void
