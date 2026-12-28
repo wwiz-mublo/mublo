@@ -179,7 +179,7 @@ composer 문법의 부분집합이다.
 | `content` | Banner, Faq, Popup, Widget |
 | `member` | MemberPoint, SnsLogin |
 | `marketing` | Survey, VisitorStats |
-| `infrastructure` | 운영 연동, 배포 보조, 외부 시스템 연결 플러그인 |
+| `infrastructure` | AppConnect 등 운영 연동, 배포 보조, 외부 시스템 연결 플러그인 |
 | `payment` | 결제 게이트웨이 플러그인 |
 | `messaging` | 알림톡, 문자, 메일 연동 플러그인 |
 
