@@ -85,12 +85,30 @@ class AppClientRepository
         );
     }
 
+    public function update(int $domainId, string $clientId, string $name, string $scopesJson): void
+    {
+        $this->db->execute(
+            'UPDATE plugin_app_connect_clients SET name = ?, scopes = ?
+             WHERE domain_id = ? AND client_id = ? AND revoked_at IS NULL',
+            [$name, $scopesJson, $domainId, $clientId]
+        );
+    }
+
     public function revoke(int $domainId, string $clientId, string $now): bool
     {
         return $this->db->execute(
             'UPDATE plugin_app_connect_clients SET revoked_at = ?
              WHERE domain_id = ? AND client_id = ? AND revoked_at IS NULL',
             [$now, $domainId, $clientId]
+        ) === 1;
+    }
+
+    public function deleteRevoked(int $domainId, string $clientId): bool
+    {
+        return $this->db->execute(
+            'DELETE FROM plugin_app_connect_clients
+             WHERE domain_id = ? AND client_id = ? AND revoked_at IS NOT NULL',
+            [$domainId, $clientId]
         ) === 1;
     }
 

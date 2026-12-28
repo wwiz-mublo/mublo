@@ -1,6 +1,6 @@
 <?php
 /**
- * 앱 연결 — 연결된 앱 목록·등록 모달·연결 끊기
+ * 앱 연결 — 연결된 앱 목록·등록/수정 모달·연결 끊기·삭제
  *
  * @var string $pageTitle
  * @var bool $allowed
@@ -56,9 +56,12 @@ if ($allowed) {
             '_th_attr' => ['style' => 'width:120px'],
             '_td_attr' => ['class' => 'text-nowrap'],
         ])
-        ->actions('actions', '관리', static fn (array $row): string => $row['revoked_at'] !== null ? '' :
-            '<button type="button" class="btn btn-sm btn-default" data-apc-revoke="' . $e($row['client_id']) . '" data-apc-name="' . $e($row['name']) . '">연결 끊기</button>',
-            ['_th_attr' => ['style' => 'width:110px'], '_td_attr' => ['class' => 'text-nowrap']])
+        ->actions('actions', '관리', static fn (array $row): string => $row['revoked_at'] !== null
+            ? '<button type="button" class="btn btn-sm btn-default" data-apc-delete="' . $e($row['client_id']) . '" data-apc-name="' . $e($row['name']) . '">삭제</button>' :
+            '<button type="button" class="btn btn-sm btn-default" data-apc-edit="' . $e($row['client_id']) . '" data-apc-name="' . $e($row['name'])
+            . '" data-apc-levels="' . $e(json_encode((object) $row['levels'])) . '">수정</button> '
+            . '<button type="button" class="btn btn-sm btn-default" data-apc-revoke="' . $e($row['client_id']) . '" data-apc-name="' . $e($row['name']) . '">연결 끊기</button>',
+            ['_th_attr' => ['style' => 'width:160px'], '_td_attr' => ['class' => 'text-nowrap']])
         ->build();
 }
 ?>
@@ -158,7 +161,7 @@ if ($allowed) {
 </div>
 
 <?php if ($allowed): ?>
-<!-- 앱 등록 모달: 입력 → 발급값 표시. 한 번만 보이는 비밀값을 잃지 않도록 바깥 클릭·Esc 로 닫지 않는다. -->
+<!-- 앱 등록·수정 모달. 등록은 입력 → 발급값 표시, 수정은 입력만. 한 번만 보이는 비밀값을 잃지 않도록 바깥 클릭·Esc 로 닫지 않는다. -->
 <div class="modal fade" id="apc-modal" tabindex="-1" aria-labelledby="apc-modal-title" data-bs-backdrop="static" data-bs-keyboard="false">
     <div class="modal-dialog">
         <form class="modal-content" id="apc-form">
@@ -167,6 +170,7 @@ if ($allowed) {
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기" data-apc-step="input"></button>
             </div>
             <div class="modal-body" data-apc-step="input">
+                <div class="alert alert-info small py-2 mb-3" id="apc-edit-note" hidden>저장하면 바로 적용되고, 비밀값은 그대로 쓸 수 있습니다. 권한을 넓혔으면 앱을 다시 시작해 주세요.</div>
                 <div class="mb-3">
                     <label class="form-label" for="apc-name">앱 이름 <span class="text-danger">*</span></label>
                     <input type="text" class="form-control" id="apc-name" maxlength="100" required
@@ -228,9 +232,33 @@ document.addEventListener('DOMContentLoaded', function () {
     var submit = document.getElementById('apc-submit');
     var name = document.getElementById('apc-name');
 
+    var editing = '';
+
+    function setMode(clientId) {
+        editing = clientId;
+        document.getElementById('apc-modal-title').textContent = editing ? '앱 수정' : '앱 등록';
+        document.getElementById('apc-edit-note').hidden = !editing;
+        document.getElementById('apc-name-help').hidden = !!editing;
+        submit.textContent = editing ? '저장' : '등록';
+    }
+
     modal.addEventListener('shown.bs.modal', function () { name.focus(); });
-    // 취소하고 다시 열면 빈 양식으로 시작한다
-    modal.addEventListener('hidden.bs.modal', function () { form.reset(); });
+    // 닫고 다시 열면 빈 등록 양식으로 시작한다
+    modal.addEventListener('hidden.bs.modal', function () { form.reset(); setMode(''); });
+
+    document.querySelectorAll('[data-apc-edit]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            // 앞서 보낸 요청의 응답을 기다리는 중이면 양식을 바꾸지 않는다
+            if (submit.disabled) return;
+            var levels = JSON.parse(button.dataset.apcLevels);
+            setMode(button.dataset.apcEdit);
+            name.value = button.dataset.apcName;
+            form.querySelectorAll('[data-apc-feature]').forEach(function (select) {
+                select.value = levels[select.dataset.apcFeature] || '';
+            });
+            bootstrap.Modal.getOrCreateInstance(modal).show();
+        });
+    });
 
     form.addEventListener('submit', function (event) {
         event.preventDefault();
@@ -240,6 +268,14 @@ document.addEventListener('DOMContentLoaded', function () {
         form.querySelectorAll('[data-apc-feature]').forEach(function (select) {
             permissions[select.dataset.apcFeature] = select.value;
         });
+        if (editing) {
+            MubloRequest.requestJson('/admin/app-connect/clients/update', {
+                client_id: editing,
+                name: name.value,
+                permissions: permissions
+            }).then(function () { location.reload(); }).catch(function () { submit.disabled = false; });
+            return;
+        }
         MubloRequest.requestJson('/admin/app-connect/clients', {
             name: name.value,
             permissions: permissions
@@ -280,6 +316,16 @@ document.addEventListener('DOMContentLoaded', function () {
                     .then(function () { location.reload(); })
                     .catch(function () {});
             }, {type: 'warning', confirmText: '연결 끊기'});
+        });
+    });
+
+    document.querySelectorAll('[data-apc-delete]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            MubloRequest.showConfirm('"' + button.dataset.apcName + '" 앱을 목록에서 삭제할까요?\n등록 기록이 사라지고 되돌릴 수 없습니다.', function () {
+                MubloRequest.requestJson('/admin/app-connect/clients/delete', {client_id: button.dataset.apcDelete})
+                    .then(function () { location.reload(); })
+                    .catch(function () {});
+            }, {type: 'warning', confirmText: '삭제'});
         });
     });
 });

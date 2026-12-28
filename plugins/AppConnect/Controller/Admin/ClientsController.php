@@ -80,6 +80,28 @@ class ClientsController
         return $response;
     }
 
+    public function update(array $params, Context $context): JsonResponse
+    {
+        if (!$this->auth->canOperateDomain()) {
+            return JsonResponse::forbidden(self::DENIED);
+        }
+        $request = $context->getRequest();
+        $permissions = $request->json('permissions', []);
+        try {
+            $updated = $this->clients->update(
+                $this->domainId($context),
+                (string) $request->json('client_id', ''),
+                (string) $request->json('name', ''),
+                is_array($permissions) ? $permissions : []
+            );
+        } catch (\InvalidArgumentException $e) {
+            return JsonResponse::error($e->getMessage());
+        }
+        return $updated
+            ? JsonResponse::success(null, '저장했습니다.')
+            : JsonResponse::error('연결이 끊겼거나 이 사이트에 없는 앱입니다.');
+    }
+
     public function revoke(array $params, Context $context): JsonResponse
     {
         if (!$this->auth->canOperateDomain()) {
@@ -89,6 +111,17 @@ class ClientsController
         return $this->clients->revoke($this->domainId($context), $clientId)
             ? JsonResponse::success(null, '연결을 끊었습니다.')
             : JsonResponse::error('이미 끊었거나 이 사이트에 없는 앱입니다.');
+    }
+
+    public function delete(array $params, Context $context): JsonResponse
+    {
+        if (!$this->auth->canOperateDomain()) {
+            return JsonResponse::forbidden(self::DENIED);
+        }
+        $clientId = (string) $context->getRequest()->json('client_id', '');
+        return $this->clients->delete($this->domainId($context), $clientId)
+            ? JsonResponse::success(null, '삭제했습니다.')
+            : JsonResponse::error('연결을 끊은 앱만 삭제할 수 있습니다.');
     }
 
     private function domainId(Context $context): int
