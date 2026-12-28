@@ -67,6 +67,7 @@ final class HtmlBlockAiPolicy
             'css_properties' => [...self::CSS_PROPERTIES, ...self::ANIMATION_PROPERTIES],
             'at_rules' => '@media(너비·높이·방향·prefers-*·hover·pointer)와 최상위 @keyframes 만. 다른 @규칙이 하나라도 있으면 CSS 전체를 버린다',
             'selectors' => '클래스로 시작한다. 태그·#id·*·가상 요소(::before 등)는 쓸 수 없고 :hover 같은 상태는 된다',
+            'dark_mode' => '사이트가 다크모드면 <html> 에 data-theme="dark" 가 붙는다(방문자가 고르거나 기기 설정을 따름). 기본 규칙은 라이트로 쓰고 다크는 [data-theme="dark"] .클래스 로 덮어쓴다. 라이트에는 표시가 없을 수 있어 [data-theme="light"] 에 기대지 않는다. prefers-color-scheme 은 사이트에서 고른 모드와 어긋나니 쓰지 않는다',
             'values' => 'url()·var()·!important 는 쓸 수 없다',
             'attributes' => 'id·data-*·hidden·on* 은 지운다. 링크는 / 로 시작하는 사이트 안 주소, 이미지는 /storage/ 로 시작하는 주소만 된다',
         ];

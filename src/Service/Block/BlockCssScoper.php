@@ -13,6 +13,7 @@ namespace Mublo\Service\Block;
  *
  * 규칙:
  * - 일반 규칙: 셀렉터 목록의 각 셀렉터 앞에 프리픽스 (`.a, .b` → `#bc-1 .a, #bc-1 .b`)
+ * - 사이트 테마 조건(`html.dark .a`, `[data-theme="dark"] .a`)은 블록 밖 루트의 상태라 프리픽스 앞에 둔다
  * - @media/@supports/@container/@layer/@scope: 내부 재귀 스코핑
  * - @keyframes/@font-face/@page/@property 등: 원문 유지 (이름은 원래 전역)
  * - 블록 없는 at-문(@import/@charset/@namespace): 원문 유지
@@ -23,6 +24,9 @@ namespace Mublo\Service\Block;
 class BlockCssScoper
 {
     /** 내부 재귀 스코핑 대상 그룹 at-rule */
+    /** 사이트의 라이트·다크 상태. 프런트는 <html> 에 class="dark" 와 data-theme="dark" 를 붙인다. */
+    private const THEME = '(?:\.(?:dark|light)|\[data-theme(?:=(?:"[a-z]+"|\'[a-z]+\'|[a-z]+))?\])';
+
     private const RECURSIVE_AT_RULES = ['media', 'supports', 'container', 'layer', 'scope'];
 
     public static function scope(string $css, string $prefix): string
@@ -123,13 +127,24 @@ class BlockCssScoper
 
             // 일반 스타일 규칙: 셀렉터 목록 프리픽스
             $selectors = array_map(
-                static fn(string $sel) => $prefix . ' ' . trim($sel),
+                static fn(string $sel) => self::scopeSelector(trim($sel), $prefix),
                 self::splitSelectorList($header)
             );
             $out[] = implode(', ', $selectors) . ' {' . $body . '}';
         }
 
         return implode("\n", $out);
+    }
+
+    private static function scopeSelector(string $selector, string $prefix): string
+    {
+        $scoped = $prefix . ' ' . $selector;
+        if (preg_match('/^((?:html|:root)?)(' . self::THEME . '+)\s+(?![>+~])(.+)$/is', $selector, $match) !== 1) {
+            return $scoped;
+        }
+        $themed = $match[1] . $match[2] . ' ' . $prefix . ' ' . $match[3];
+        // html 이 없으면 블록 안에 둔 .dark·[data-theme] 요소일 수도 있어 둘 다 맞게 한다.
+        return $match[1] === '' ? $scoped . ', ' . $themed : $themed;
     }
 
     /**

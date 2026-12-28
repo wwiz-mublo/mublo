@@ -35,6 +35,30 @@ class BlockCssScoperTest extends TestCase
         $this->assertSame('#bc-1 .a, #bc-1 .b h2 { margin: 0; }', $scoped);
     }
 
+    /** 테마 표시는 블록 밖 <html> 에 있어 블록 안에서 찾으면 영영 맞지 않는다. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('themeSelectors')]
+    public function testKeepsSiteThemeConditionOutsideTheBlock(string $selector, string $expected): void
+    {
+        $this->assertSame($expected . ' { color: red; }', BlockCssScoper::scope($selector . ' { color: red; }', '#bc-1'));
+    }
+
+    public static function themeSelectors(): array
+    {
+        return [
+            ['html.dark .a', 'html.dark #bc-1 .a'],
+            ['html[data-theme="dark"] .a > .b', 'html[data-theme="dark"] #bc-1 .a > .b'],
+            [":root[data-theme='dark'] .a", ":root[data-theme='dark'] #bc-1 .a"],
+            ['html.dark[data-theme=dark] .a', 'html.dark[data-theme=dark] #bc-1 .a'],
+            ['[data-theme="dark"] .a', '#bc-1 [data-theme="dark"] .a, [data-theme="dark"] #bc-1 .a'],
+            ['.dark .a, .b', '#bc-1 .dark .a, .dark #bc-1 .a, #bc-1 .b'],
+            ['.darker .a', '#bc-1 .darker .a'],
+            ['.dark', '#bc-1 .dark'],
+            ['.dark > .a', '#bc-1 .dark > .a'],
+            ['.card.dark .a', '#bc-1 .card.dark .a'],
+            ['html .a', '#bc-1 html .a'],
+        ];
+    }
+
     public function testDoesNotSplitCommaInsideFunctionalSelector(): void
     {
         $scoped = BlockCssScoper::scope(':is(.a, .b) { color: blue; }', '#bc-1');
