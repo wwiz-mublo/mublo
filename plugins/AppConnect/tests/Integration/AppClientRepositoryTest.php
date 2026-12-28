@@ -51,11 +51,35 @@ final class AppClientRepositoryTest extends DatabaseTestCase
         $this->assertArrayNotHasKey('secret_ciphertext', $listed[0]);
     }
 
+    public function testUpdateKeepsTheSecretAndSkipsOtherDomainsAndRevokedClients(): void
+    {
+        $this->clients->update(2, 'app_app', '남의 사이트', '[]');
+        $this->assertSame('사무실 PC', $this->items(1)[0]['name']);
+
+        $this->clients->update(1, 'app_app', '가게 PC', '["site_editor.read","site_editor.plan"]');
+        $client = $this->clients->find(1, 'app_app');
+        $this->assertSame(['가게 PC', '["site_editor.read","site_editor.plan"]', 'cipher'], [$this->items(1)[0]['name'], $client['scopes'], $client['secret_ciphertext']]);
+
+        $this->clients->revoke(1, 'app_app', self::NOW);
+        $this->clients->update(1, 'app_app', '끊긴 앱', '[]');
+        $this->assertSame('가게 PC', $this->items(1)[0]['name']);
+    }
+
     public function testRevokeWorksOnce(): void
     {
         $this->assertTrue($this->clients->revoke(1, 'app_app', self::NOW));
         $this->assertFalse($this->clients->revoke(1, 'app_app', self::NOW));
         $this->assertSame(self::NOW, $this->clients->find(1, 'app_app')['revoked_at']);
+    }
+
+    public function testOnlyRevokedClientsOfTheSameDomainAreDeleted(): void
+    {
+        $this->assertFalse($this->clients->deleteRevoked(1, 'app_app'), '연결된 앱은 지우지 않는다');
+        $this->clients->revoke(1, 'app_app', self::NOW);
+        $this->assertFalse($this->clients->deleteRevoked(2, 'app_app'));
+        $this->assertNotNull($this->clients->find(1, 'app_app'));
+        $this->assertTrue($this->clients->deleteRevoked(1, 'app_app'));
+        $this->assertNull($this->clients->find(1, 'app_app'));
     }
 
     public function testNonceIsAcceptedOncePerClientUntilExpiry(): void

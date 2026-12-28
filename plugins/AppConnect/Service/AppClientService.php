@@ -7,7 +7,7 @@ use Mublo\Contract\Security\SensitiveValueCodecInterface;
 use Mublo\Plugin\AppConnect\PermissionCatalog;
 use Mublo\Plugin\AppConnect\Repository\AppClientRepository;
 
-/** 외부 앱의 등록·목록·연결 끊기. */
+/** 외부 앱의 등록·수정·목록·연결 끊기·삭제. */
 class AppClientService
 {
     public const MAX_NAME_LENGTH = 100;
@@ -27,10 +27,7 @@ class AppClientService
      */
     public function register(int $domainId, string $name, array $permissions, ?int $createdBy): array
     {
-        $name = trim($name);
-        if ($name === '' || mb_strlen($name) > self::MAX_NAME_LENGTH) {
-            throw new \InvalidArgumentException('앱 이름은 1자 이상 ' . self::MAX_NAME_LENGTH . '자 이하로 적어 주세요.');
-        }
+        $name = self::validName($name);
         $scopes = PermissionCatalog::scopes($permissions);
 
         $clientId = 'app_' . bin2hex(random_bytes(12));
@@ -49,9 +46,32 @@ class AppClientService
     }
 
     /**
+     * 이름과 권한만 바꾼다. 비밀값은 그대로라 앱은 접속 정보를 다시 넣지 않아도 되고, 권한은 다음 요청부터 적용된다.
+     *
+     * @param array<mixed> $permissions 기능 => 단계
+     * @return bool 연결된 앱이 없으면 false
+     * @throws \InvalidArgumentException 이름이나 권한이 잘못됐을 때
+     */
+    public function update(int $domainId, string $clientId, string $name, array $permissions): bool
+    {
+        $name = self::validName($name);
+        if (array_filter($permissions, static fn (mixed $level): bool => $level !== '') === []) {
+            throw new \InvalidArgumentException('허용할 작업을 하나 이상 골라 주세요. 모두 막으려면 연결 끊기를 쓰세요.');
+        }
+        $scopes = PermissionCatalog::scopes($permissions);
+        // 값이 그대로면 UPDATE 가 0행이라, 있는지는 먼저 읽어 확인한다.
+        $client = $this->clients->find($domainId, $clientId);
+        if ($client === null || $client['revoked_at'] !== null) {
+            return false;
+        }
+        $this->clients->update($domainId, $clientId, $name, json_encode($scopes, JSON_THROW_ON_ERROR));
+        return true;
+    }
+
+    /**
      * @param array{status:string,permission:string,search_field:string,search_keyword:string} $filters
      * @return array{items:list<array<string, mixed>>,pagination:array{totalItems:int,currentPage:int,totalPages:int,perPage:int}}
-     *         items 의 permissions = 화면에 보여 줄 권한 설명
+     *         items 의 permissions = 화면에 보여 줄 권한 설명, levels = 기능 => 지금 단계
      */
     public function list(int $domainId, array $filters, int $page, int $perPage, string $sort, string $order): array
     {
@@ -66,7 +86,10 @@ class AppClientService
         );
         return [
             'items' => array_map(
-                static fn (array $row): array => $row + ['permissions' => PermissionCatalog::describe(self::decodeScopes((string) $row['scopes']))],
+                static function (array $row): array {
+                    $scopes = self::decodeScopes((string) $row['scopes']);
+                    return $row + ['permissions' => PermissionCatalog::describe($scopes), 'levels' => PermissionCatalog::levels($scopes)];
+                },
                 $found['items']
             ),
             'pagination' => [
@@ -81,6 +104,22 @@ class AppClientService
     public function revoke(int $domainId, string $clientId): bool
     {
         return $this->clients->revoke($domainId, $clientId, date('Y-m-d H:i:s'));
+    }
+
+    /** 연결을 끊은 앱만 목록에서 지운다. 쓰는 중인 앱을 실수로 지우지 않게 한다. */
+    public function delete(int $domainId, string $clientId): bool
+    {
+        return $this->clients->deleteRevoked($domainId, $clientId);
+    }
+
+    /** @throws \InvalidArgumentException */
+    private static function validName(string $name): string
+    {
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > self::MAX_NAME_LENGTH) {
+            throw new \InvalidArgumentException('앱 이름은 1자 이상 ' . self::MAX_NAME_LENGTH . '자 이하로 적어 주세요.');
+        }
+        return $name;
     }
 
     /** @return list<string> 읽을 수 없으면 권한 없음 */

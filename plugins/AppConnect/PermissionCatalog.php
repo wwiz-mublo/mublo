@@ -72,17 +72,26 @@ final class PermissionCatalog
     public static function describe(array $scopes): array
     {
         $lines = [];
-        foreach (self::FEATURES as $feature) {
-            $label = null;
-            foreach ($feature['levels'] as $level) {
-                if (array_diff($level['scopes'], $scopes) === []) {
-                    $label = $level['label'];
-                }
-            }
-            if ($label !== null) {
-                $lines[] = "{$feature['label']}: {$label}";
-            }
+        foreach (self::levels($scopes) as $feature => $level) {
+            $lines[] = self::FEATURES[$feature]['label'] . ': ' . self::FEATURES[$feature]['levels'][$level]['label'];
         }
         return $lines;
+    }
+
+    /**
+     * @param list<string> $scopes
+     * @return array<string, string> 허용한 기능 => 가장 높은 단계. 예: ["site_editor" => "preview"]
+     */
+    public static function levels(array $scopes): array
+    {
+        $levels = [];
+        foreach (self::FEATURES as $key => $feature) {
+            foreach ($feature['levels'] as $level => $definition) {
+                if (array_diff($definition['scopes'], $scopes) === []) {
+                    $levels[$key] = $level;
+                }
+            }
+        }
+        return $levels;
     }
 }

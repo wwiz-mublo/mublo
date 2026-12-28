@@ -10,7 +10,9 @@ return function (PrefixedRouteCollector $r): void {
     foreach ([
         ['GET', '/admin/clients', 'index'],
         ['POST', '/admin/clients', 'create'],
+        ['POST', '/admin/clients/update', 'update'],
         ['POST', '/admin/clients/revoke', 'revoke'],
+        ['POST', '/admin/clients/delete', 'delete'],
     ] as [$httpMethod, $path, $action]) {
         $r->addRoute($httpMethod, $path, [
             'controller' => ClientsController::class,
