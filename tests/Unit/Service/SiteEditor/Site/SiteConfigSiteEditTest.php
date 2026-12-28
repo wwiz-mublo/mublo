@@ -88,6 +88,47 @@ final class SiteConfigSiteEditTest extends TestCase
         $reject(SiteEditErrorCode::PERMISSION_DENIED, 'theme.apply', ['frame' => 'super_basic']);
     }
 
+    public function testCompanyInfoIsPreviewedAppliedAndRestored(): void
+    {
+        $this->site->settings->seed(self::DOMAIN, 'company', ['name' => '옛 상호', 'tel' => '02-0000-0000', 'memo' => '그대로']);
+        $before = $this->site->settings->getCompanyConfig(self::DOMAIN);
+        $plan = SiteEditHarness::plan([SiteEditHarness::op('op_01', 'company.update', [], [
+            'name' => ' 새 상호 ', 'tel' => '', 'email' => 'cs@example.com', 'cs_time' => "평일: 09:00 ~ 18:00\r\n주말 휴무",
+        ])]);
+
+        $id = $this->site->engine->validate(self::DOMAIN, $plan, SiteEditActor::api())['change_set_id'];
+        $preview = $this->site->engine->preview(self::DOMAIN, $id, SiteEditActor::api());
+        $this->assertSame($before, $this->site->settings->getCompanyConfig(self::DOMAIN));
+        $state = $this->site->engine->previewState(self::DOMAIN, $preview['preview_token'])['state']['resources'];
+        $this->assertSame('새 상호', $state['config:company']['after']['values']['name']);
+
+        $this->site->engine->apply(self::DOMAIN, $id, SiteEditActor::api());
+        $company = $this->site->settings->getCompanyConfig(self::DOMAIN);
+        $this->assertSame(['새 상호', '', 'cs@example.com', "평일: 09:00 ~ 18:00\n주말 휴무"], [$company['name'], $company['tel'], $company['email'], $company['cs_time']]);
+
+        $this->site->engine->restore(self::DOMAIN, $id, SiteEditActor::api());
+        $this->assertEquals($before, $this->site->settings->getCompanyConfig(self::DOMAIN));
+    }
+
+    public function testCompanyInfoAcceptsOnlyKnownPlainValues(): void
+    {
+        foreach ([
+            ['seo' => 'x'],
+            ['name' => '<b>상호</b>'],
+            ['name' => "두\n줄"],
+            ['cs_time' => "탭\t"  . '문자'],
+            ['tel' => 21234567],
+            ['email' => 'not-an-email'],
+            ['address' => str_repeat('가', 201)],
+        ] as $input) {
+            SiteEditHarness::assertRejected(SiteEditErrorCode::OPERATION_INVALID, fn () => $this->site->engine->validate(
+                self::DOMAIN,
+                SiteEditHarness::plan([SiteEditHarness::op('op_01', 'company.update', [], $input)]),
+                $this->operator
+            ));
+        }
+    }
+
     public function testRestoreIsRejectedWhenTheSettingsChangedAfterApply(): void
     {
         $id = $this->site->applied(self::DOMAIN, [SiteEditHarness::op('op_01', 'site.update', [], ['site_title' => '새 이름'])], $this->operator);

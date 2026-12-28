@@ -88,6 +88,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `menu.move` | `{menu: 배치ID}` | `{parent?, place?}` |
 | `menu.remove` | `{menu: 배치ID}` | `{}` — 트리에서만 빠지고 메뉴 항목은 남는다 |
 | `site.update` | `{}` | `{site_title?, site_subtitle?, primary_color?, layout_type?, layout_left_width?, layout_right_width?, sidebar_left_mobile?, sidebar_right_mobile?, layout_max_width?, content_max_width?, use_main_layout?, front_theme_default?}` |
+| `company.update` | `{}` | `{name?, owner?, tel?, fax?, email?, business_number?, tongsin_number?, zipcode?, address?, address_detail?, privacy_officer?, privacy_email?, cs_tel?, cs_time?}` — 태그 없는 글만, 빈 문자열은 지운다. 줄바꿈은 `cs_time` 만 |
 | `theme.apply` | `{}` | `{frame?, index?, member?, auth?, mypage?, policy?, search?}` |
 | `board_group.add` | `{}` | `{group_slug, group_name}` |
 | `board.add` | `{group: 그룹ID}` | `{board_slug, board_name, 설정?}` |
@@ -119,7 +120,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | 키 | 내용 |
 |---|---|
 | `protocol_version`, `site_revision` | 변경안의 `observed_site_revision` 에 그대로 적는다 |
-| `site.config`, `site.theme` | `site.update`·`theme.apply` 가 고치는 값만 |
+| `site.config`, `site.company`, `site.theme` | `site.update`·`company.update`·`theme.apply` 가 고치는 값만 |
 | `blocks.positions` | 쓸 수 있는 위치 이름 |
 | `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
 | `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`)와 그 행 |

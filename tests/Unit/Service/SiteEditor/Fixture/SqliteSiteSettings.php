@@ -47,6 +47,17 @@ final class SqliteSiteSettings extends DomainSettingsService
         return array_merge($this->getDefaultThemeConfig(), $this->stored($domainId, 'theme'));
     }
 
+    public function getCompanyConfig(int $domainId): array
+    {
+        return array_merge($this->getDefaultCompanyConfig(), $this->stored($domainId, 'company'));
+    }
+
+    public function updateCompanyConfig(int $domainId, array $config, ?SiteMutationContext $mutationContext = null): Result
+    {
+        $this->commit($domainId, 'company', $config, $mutationContext);
+        return Result::success('회사 정보가 저장되었습니다.');
+    }
+
     public function updateSiteConfig(int $domainId, array $config, ?SiteMutationContext $mutationContext = null): Result
     {
         $this->commit($domainId, 'site', $config, $mutationContext);

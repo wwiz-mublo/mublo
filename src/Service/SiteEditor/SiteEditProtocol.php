@@ -58,6 +58,12 @@ final class SiteEditProtocol
             'input' => '{site_title?, site_subtitle?, primary_color?, layout_type?, layout_*_width?, sidebar_*_mobile?, layout_max_width?, content_max_width?, use_main_layout?, front_theme_default?}',
             'summary' => '사이트 이름·대표색·레이아웃 등 화면 모습 설정을 고친다.',
         ],
+        'company.update' => [
+            'group' => 'site',
+            'target' => '{}',
+            'input' => '{name?, owner?, tel?, fax?, email?, business_number?, tongsin_number?, zipcode?, address?, address_detail?, privacy_officer?, privacy_email?, cs_tel?, cs_time?}',
+            'summary' => '화면 하단 등에 나오는 회사 정보(상호·대표자·연락처·사업자번호·통신판매업 신고번호·주소·개인정보 보호책임자·상담 전화와 시간)를 고친다. 운영자가 알려 준 값만 넣고 지어내지 않는다. 빈 문자열은 지운다.',
+        ],
         'theme.apply' => ['group' => 'site', 'target' => '{}', 'input' => '{frame?, index?, member?, auth?, mypage?, policy?, search?}', 'summary' => '프런트 스킨을 바꾼다. tool_options 의 스킨만.'],
         'board_group.add' => ['group' => 'board', 'target' => '{}', 'input' => '{group_slug, group_name}', 'summary' => '게시판 그룹을 만든다.'],
         'board.add' => ['group' => 'board', 'target' => '{group: 그룹ID}', 'input' => '{board_slug, board_name, 설정?}', 'summary' => '게시판을 만든다. 첫 안내 글은 넣지 않는다.'],
