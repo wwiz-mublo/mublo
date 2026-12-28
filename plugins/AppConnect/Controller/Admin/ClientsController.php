@@ -28,14 +28,32 @@ class ClientsController
     public function index(array $params, Context $context): ViewResponse
     {
         $allowed = $this->auth->canOperateDomain();
+        $request = $context->getRequest();
+        $query = static function (string $key) use ($request): string {
+            $value = $request->query($key, '');
+            return is_string($value) ? trim($value) : '';
+        };
+        $filters = [];
+        foreach (['status', 'permission', 'search_field', 'search_keyword'] as $key) {
+            $filters[$key] = $query($key);
+        }
+        $sort = ['field' => $query('sort'), 'order' => strtoupper($query('order')) === 'ASC' ? 'ASC' : 'DESC'];
+        $perPage = (int) ($context->getDomainInfo()?->getSiteConfig()['per_page'] ?? 20);
+        $list = $allowed
+            ? $this->clients->list($this->domainId($context), $filters, (int) $query('page'), $perPage, $sort['field'], $sort['order'])
+            : ['items' => [], 'pagination' => ['totalItems' => 0, 'currentPage' => 1, 'totalPages' => 1, 'perPage' => $perPage]];
+
         return ViewResponse::absoluteView(MUBLO_PLUGIN_PATH . '/AppConnect/views/Admin/Clients')
             ->withData([
                 'pageTitle' => '앱 연결',
                 'allowed' => $allowed,
                 'deniedMessage' => self::DENIED,
-                'clients' => $allowed ? $this->clients->list($this->domainId($context)) : [],
+                'clients' => $list['items'],
+                'pagination' => $list['pagination'],
+                'filters' => $filters,
+                'currentSort' => $sort,
                 'features' => PermissionCatalog::FEATURES,
-                'siteUrl' => $context->getRequest()->getSchemeAndHost(),
+                'siteUrl' => $request->getSchemeAndHost(),
             ]);
     }
 

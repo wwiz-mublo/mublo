@@ -16,11 +16,10 @@ class AdminMenuSubscriber implements EventSubscriberInterface
     public function onAdminMenuBuilding(AdminMenuBuildingEvent $event): void
     {
         $event->setSource('plugin', 'AppConnect');
-        // 사이트 설정(002) 하위
-        $event->addSubmenusTo('002', [[
-            'label' => '앱 연결',
+        $event->addPluginMenu('앱 연결', null, [[
+            'label' => '연결된 앱',
             'url' => '/admin/app-connect/clients',
-            'code' => '001',
+            'code' => '001',  // → P_AppConnect_001
         ]]);
     }
 }

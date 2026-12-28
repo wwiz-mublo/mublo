@@ -62,6 +62,22 @@ final class ClientsControllerTest extends TestCase
         }
     }
 
+    public function testListPassesFiltersAndHidesClientsFromNonOperators(): void
+    {
+        $repository = $this->createMock(AppClientRepository::class);
+        $repository->expects($this->once())->method('search')
+            ->with(7, $this->callback(static fn (array $f): bool => $f['status'] === 'active' && $f['without'] === ['site_editor.plan', 'site_editor.apply']), 2, 20, 'name', 'ASC')
+            ->willReturn(['items' => [['client_id' => 'app_app', 'scopes' => '["site_editor.read"]']], 'total' => 21, 'page' => 2]);
+        $context = $this->context([], ['status' => 'active', 'permission' => 'site_editor:read', 'page' => '2', 'sort' => 'name', 'order' => 'asc', 'search_keyword' => ['배열']]);
+
+        $data = $this->controller($repository, true)->index([], $context)->getViewData();
+        $this->assertSame(['totalItems' => 21, 'currentPage' => 2, 'totalPages' => 2, 'perPage' => 20], $data['pagination']);
+        $this->assertSame(['사이트 편집: 보기만'], $data['clients'][0]['permissions']);
+        $this->assertSame('', $data['filters']['search_keyword']);
+
+        $this->assertSame([], $this->controller($repository, false)->index([], $context)->getViewData()['clients']);
+    }
+
     private function controller(AppClientRepository $repository, bool $operator): ClientsController
     {
         $auth = $this->createStub(AuthContextInterface::class);
@@ -72,10 +88,13 @@ final class ClientsControllerTest extends TestCase
         return new ClientsController(new AppClientService($repository, $codec), $auth);
     }
 
-    /** @param array<string, mixed> $json */
-    private function context(array $json): Context
+    /**
+     * @param array<string, mixed> $json
+     * @param array<string, mixed> $query
+     */
+    private function context(array $json, array $query = []): Context
     {
-        $request = new Request('POST', '/admin/app-connect/clients');
+        $request = new Request($query === [] ? 'POST' : 'GET', '/admin/app-connect/clients', $query);
         $request->setJsonInput($json);
         $context = $this->createStub(Context::class);
         $context->method('getDomainId')->willReturn(7);

@@ -49,6 +49,23 @@ final class PermissionCatalog
     }
 
     /**
+     * 목록 필터 값 "기능:단계"를 그 단계까지만 허용한 앱을 찾는 조건으로 바꾼다.
+     *
+     * @return array{with:list<string>,without:list<string>}|null 없는 값이면 null
+     */
+    public static function levelScopes(string $value): ?array
+    {
+        [$feature, $level] = explode(':', $value, 2) + [1 => ''];
+        $levels = self::FEATURES[$feature]['levels'] ?? [];
+        if (!isset($levels[$level])) {
+            return null;
+        }
+        $with = $levels[$level]['scopes'];
+        $all = array_unique(array_merge(...array_values(array_column($levels, 'scopes'))));
+        return ['with' => $with, 'without' => array_values(array_diff($all, $with))];
+    }
+
+    /**
      * @param list<string> $scopes
      * @return list<string> 예: ["사이트 편집: 미리보기까지"]
      */
