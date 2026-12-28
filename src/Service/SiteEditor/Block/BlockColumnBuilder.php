@@ -77,13 +77,13 @@ final class BlockColumnBuilder
      * @return array<string, mixed>
      * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
      */
-    public function build(int $domainId, string $scopeKey, array $spec, int $index, int $columnCount): array
+    public function build(int $domainId, string $scopeKey, array $spec, int $index): array
     {
         $type = (string) $spec['content_type'];
         return [
             'column_index' => $index,
             'sort_order' => $index,
-            'width' => (int) ($spec['width'] ?? intdiv(100, max(1, $columnCount))),
+            'width' => isset($spec['width']) ? self::percent($spec['width']) : null, // 없으면 렌더러가 균등하게 나눈다
             'is_active' => 1,
             'content_type' => $type,
             'content_config' => $this->contentConfig($domainId, $scopeKey, $type, null, $spec),
@@ -107,7 +107,7 @@ final class BlockColumnBuilder
             throw $this->invalid('여러 콘텐츠를 쌓은 칸의 내용은 바꿀 수 없습니다.');
         }
         if (array_key_exists('width', $spec)) {
-            $current['width'] = (int) $spec['width'];
+            $current['width'] = self::percent($spec['width']);
         }
         if (!$changesContent) {
             return $current;
@@ -117,6 +117,12 @@ final class BlockColumnBuilder
         unset($current['content_kind'], $current['content_skin'], $current['content_items']);
         $current['content_config'] = $this->contentConfig($domainId, $scopeKey, $type, $currentConfig, $spec);
         return $current;
+    }
+
+    /** 변경안의 너비(1~100 정수)를 저장 형식으로. 저장된 값은 CSS 에 그대로 쓰여 단위가 있어야 한다. */
+    private static function percent(int $width): string
+    {
+        return $width . '%';
     }
 
     /** @param array<string, mixed> $column */
