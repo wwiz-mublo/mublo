@@ -63,6 +63,22 @@ class ScopedCssSanitizerTest extends TestCase
         $this->assertSame(['@keyframes 에서 허용되지 않는 CSS 속성을 제외했습니다: position, background'], $result['warnings']);
     }
 
+    public function testSiteDarkModeSelectorsStayInsideTheBlockScope(): void
+    {
+        $sanitizer = new ScopedCssSanitizer();
+        $first = $sanitizer->sanitize('.x { color: #111; } [data-theme="dark"] .x:hover, html[data-theme=dark] .y { color: #eee; }', 's');
+        $this->assertStringContainsString('html[data-theme="dark"] .s .x:hover, html[data-theme="dark"] .s .y { color: #eee; }', $first);
+
+        // 저장한 블록을 다시 고칠 때도 남는다.
+        $again = $sanitizer->sanitizeWithReport(str_replace('.s ', '', $first), 't');
+        $this->assertStringContainsString('html[data-theme="dark"] .t .x:hover', $again['css']);
+        $this->assertSame([], $again['warnings']);
+
+        foreach (['[data-theme="dark"] body', '[data-theme="dark"] h1', '[data-theme="dark"]', '[data-theme="dark"] .x::before', '[data-other="dark"] .x', 'html.dark .x', '[data-theme="dark"] #id .x'] as $selector) {
+            $this->assertSame('', $sanitizer->sanitize($selector . ' { color: red; }', 's'), $selector);
+        }
+    }
+
     public function testRewritingASavedBlockDoesNotStackScopes(): void
     {
         $sanitizer = new ScopedCssSanitizer();

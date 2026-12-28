@@ -8,7 +8,7 @@ namespace Mublo\Service\AI;
  * 평면 규칙(`selector { decl }`)과 화이트리스트 @media 블록만 허용한다.
  * (설계: storage/docs/Mublo_AI_Editing_Quality_Review.md §3.5)
  *
- * - 모든 셀렉터에 `.{scope}` 접두 (스코프 격리)
+ * - 모든 셀렉터에 `.{scope}` 접두 (스코프 격리). 사이트의 라이트·다크 조건 `[data-theme="dark"] .x` 는 접두 앞에 둔다
  * - 속성은 HtmlBlockAiPolicy::CSS_PROPERTIES 허용 목록만
  * - @media: 조건 화이트리스트(min/max-width 등, screen/all만) 전체 일치 시
  *   본문을 동일 규칙 검사기로 재귀 정화. 중첩 @는 해당 블록 폐기(깊이 1)
@@ -129,7 +129,12 @@ class ScopedCssSanitizer
         foreach ($matches as $match) {
             $selectors = [];
             foreach (array_map('trim', explode(',', trim($match[1]))) as $selector) {
-                if ($this->isSafeSelector($selector)) $selectors[] = '.' . $scope . ' ' . $selector;
+                $theme = '';
+                if (preg_match('/^(?:html|:root)?\[data-theme=(["\']?)(dark|light)\1\]\s+(\..+)$/is', $selector, $themed) === 1) {
+                    $theme = 'html[data-theme="' . strtolower($themed[2]) . '"] ';
+                    $selector = $themed[3];
+                }
+                if ($this->isSafeSelector($selector)) $selectors[] = $theme . '.' . $scope . ' ' . $selector;
                 else $stats['selectors']++;
             }
             if (!$selectors) continue;
