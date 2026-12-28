@@ -173,18 +173,29 @@ if ($allowed) {
                            placeholder="예: 사이트 에디터 - 사무실 PC" aria-describedby="apc-name-help">
                     <div class="form-text" id="apc-name-help">기기마다 따로 등록하는 것을 권장합니다. 같은 값을 여러 기기에 넣으면 연결을 끊을 때 모두 함께 끊깁니다.</div>
                 </div>
-                <?php foreach ($features as $key => $feature): ?>
-                <div>
-                    <label class="form-label" for="apc-feature-<?= $e($key) ?>"><?= $e($feature['label']) ?></label>
-                    <select class="form-select" id="apc-feature-<?= $e($key) ?>" data-apc-feature="<?= $e($key) ?>">
-                        <option value="">허용 안 함</option>
-                        <?php foreach ($feature['levels'] as $value => $level): ?>
-                        <option value="<?= $e($value) ?>"><?= $e($level['label']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <div class="form-text">대상: <?= $e($feature['description']) ?></div>
-                </div>
-                <?php endforeach; ?>
+                <div class="form-label" id="apc-permissions-title">허용할 작업 <span class="text-danger">*</span></div>
+                <div class="form-text mt-0 mb-2">앱이 쓸 기능만 고르고 나머지는 허용 안 함으로 두세요.</div>
+                <ul class="list-group" aria-labelledby="apc-permissions-title">
+                    <?php foreach ($features as $key => $feature): ?>
+                    <li class="list-group-item">
+                        <div class="row gx-3 gy-2 align-items-center">
+                            <div class="col-sm">
+                                <label for="apc-feature-<?= $e($key) ?>"><?= $e($feature['label']) ?></label>
+                                <div class="form-text mt-0" id="apc-feature-<?= $e($key) ?>-help"><?= $e($feature['description']) ?></div>
+                            </div>
+                            <div class="col-sm-5">
+                                <select class="form-select form-select-sm" id="apc-feature-<?= $e($key) ?>" data-apc-feature="<?= $e($key) ?>"
+                                        aria-describedby="apc-feature-<?= $e($key) ?>-help">
+                                    <option value="">허용 안 함</option>
+                                    <?php foreach ($feature['levels'] as $value => $level): ?>
+                                    <option value="<?= $e($value) ?>"><?= $e($level['label']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                    </li>
+                    <?php endforeach; ?>
+                </ul>
             </div>
             <div class="modal-body" data-apc-step="issued" hidden>
                 <div class="alert alert-warning">비밀값은 지금 한 번만 보입니다. 이 창을 닫기 전에 앱에 아래 세 가지를 입력해 주세요.</div>
