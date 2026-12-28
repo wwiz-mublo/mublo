@@ -1,0 +1,15 @@
+{
+    "name": "AppConnect",
+    "label": "앱 연결",
+    "description": "데스크톱·모바일 앱 같은 외부 앱을 등록하고, 앱이 보내는 요청의 서명과 권한을 확인합니다",
+    "version": "1.0.0",
+    "author": "Mublo",
+    "author_url": "https://github.com/wwiz-mublo/mublo",
+    "vendor": "mublo",
+    "type": "plugin",
+    "category": "infrastructure",
+    "icon": "bi-plug",
+    "requires": {
+        "core": ">=1.12.1"
+    }
+}

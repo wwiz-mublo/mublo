@@ -96,6 +96,7 @@ packages/
 
 ```
 plugins/
+├── AppConnect/            # 외부 앱 등록·인증 (사이트 편집 앱 연결)
 ├── Banner/                # 배너 관리
 ├── EmailNotify/           # 이메일 알림 게이트웨이
 ├── Faq/                   # FAQ

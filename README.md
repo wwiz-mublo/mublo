@@ -274,6 +274,7 @@ composer install
 | [VisitorStats](plugins/VisitorStats/README.md) | 서버사이드 방문자 통계, 대시보드 위젯 |
 | [SnsLogin](plugins/SnsLogin/README.md) | 소셜 로그인 |
 | [Survey](plugins/Survey/README.md) | 설문 작성, 수집, 결과 집계 |
+| [AppConnect](plugins/AppConnect/README.md) | 외부 앱 등록과 요청 인증, 사이트 편집 앱 연결 |
 
 ## 디렉토리 구조
 
