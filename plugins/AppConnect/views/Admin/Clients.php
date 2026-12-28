@@ -169,7 +169,9 @@ if ($allowed) {
             <div class="modal-body" data-apc-step="input">
                 <div class="mb-3">
                     <label class="form-label" for="apc-name">앱 이름 <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" id="apc-name" maxlength="100" required placeholder="예: 사무실 PC">
+                    <input type="text" class="form-control" id="apc-name" maxlength="100" required
+                           placeholder="예: 사이트 에디터 - 사무실 PC" aria-describedby="apc-name-help">
+                    <div class="form-text" id="apc-name-help">기기마다 따로 등록하는 것을 권장합니다. 같은 값을 여러 기기에 넣으면 연결을 끊을 때 모두 함께 끊깁니다.</div>
                 </div>
                 <?php foreach ($features as $key => $feature): ?>
                 <div>
