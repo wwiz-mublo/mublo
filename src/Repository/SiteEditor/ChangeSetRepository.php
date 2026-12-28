@@ -157,6 +157,16 @@ final class ChangeSetRepository
         return $resources;
     }
 
+    /** 같은 상태를 다시 저장해 지문만 바뀐 자원을, 그 상태를 기준으로 삼던 묶음들에 반영한다. */
+    public function replaceAfterFingerprint(int $domainId, string $resourceId, string $from, string $to): void
+    {
+        $this->db->table('site_change_set_resources')
+            ->where('domain_id', '=', $domainId)
+            ->where('resource_id', '=', $resourceId)
+            ->where('after_fingerprint', '=', $from)
+            ->update(['after_fingerprint' => $to]);
+    }
+
     /** @param array<string, mixed> $state */
     public function savePreview(string $tokenHash, string $changeSetId, int $domainId, array $state, string $expiresAt): void
     {

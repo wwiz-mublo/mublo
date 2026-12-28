@@ -188,6 +188,66 @@ final class SiteEditEngineTest extends TestCase
         $this->assertSame(ChangeSetRepository::STATUS_APPLIED, $this->changeSets->find(self::DOMAIN, $id)['status']);
     }
 
+    public function testOverlappingChangeSetsAreRestoredFromTheLatest(): void
+    {
+        $a = $this->blocks->seed(self::DOMAIN, self::INDEX, 'A');
+        $before = $this->state();
+        $add = $this->appliedChangeSet([
+            $this->op('op_01', 'block.add', ['slot' => self::INDEX], [
+                'row' => ['admin_title' => '히어로'], 'columns' => [$this->htmlColumn('<p>1</p>')], 'place' => ['before' => $a],
+            ]),
+        ]);
+        $hero = $this->blocks->listPositionRows(self::DOMAIN, 'index')[0]->rowId;
+        $edit = $this->appliedChangeSet([$this->op('op_01', 'block.update', ['row' => $hero], ['row' => ['admin_title' => '히어로 2']])]);
+        $more = $this->appliedChangeSet([
+            $this->op('op_01', 'block.toggle', ['row' => $hero], ['active' => false]),
+            $this->op('op_02', 'block.add', ['slot' => self::INDEX], ['columns' => [$this->htmlColumn('<p>2</p>')]]),
+        ]);
+
+        foreach ([$add, $edit] as $covered) {
+            $this->assertRejected(SiteEditErrorCode::RESTORE_RESOURCE_CHANGED, fn () => $this->engine->restore(self::DOMAIN, $covered, $this->operator));
+        }
+        $this->engine->restore(self::DOMAIN, $more, $this->operator);
+        $this->assertSame(['히어로 2', 'A'], $this->titles());
+        $this->engine->restore(self::DOMAIN, $edit, $this->operator);
+        $this->assertSame(['히어로', 'A'], $this->titles());
+        $this->engine->restore(self::DOMAIN, $add, $this->operator);
+
+        $this->assertSame($before, $this->state());
+    }
+
+    public function testRestoringALaterChangeSetDoesNotHideAnEditMadeInBetween(): void
+    {
+        $a = $this->blocks->seed(self::DOMAIN, self::INDEX, 'A');
+        $first = $this->appliedChangeSet([$this->op('op_01', 'block.update', ['row' => $a], ['row' => ['admin_title' => 'AI 1']])]);
+        $this->otherAdminRenames($a, '사람');
+        $second = $this->appliedChangeSet([$this->op('op_01', 'block.update', ['row' => $a], ['row' => ['admin_title' => 'AI 2']])]);
+
+        $this->engine->restore(self::DOMAIN, $second, $this->operator);
+
+        $this->assertSame(['사람'], $this->titles());
+        $this->assertRejected(SiteEditErrorCode::RESTORE_RESOURCE_CHANGED, fn () => $this->engine->restore(self::DOMAIN, $first, $this->operator));
+        $this->assertSame(['사람'], $this->titles());
+    }
+
+    public function testChangeSetsBelowARecreatedRowStayLocked(): void
+    {
+        // 지웠다 되살린 행은 새 ID 를 받는다. 앞선 묶음은 옛 ID 를 가리키므로 계속 거절해야 한다.
+        $a = $this->blocks->seed(self::DOMAIN, self::INDEX, 'A');
+        $b = $this->blocks->seed(self::DOMAIN, self::INDEX, 'B');
+        $edit = $this->appliedChangeSet([$this->op('op_01', 'block.update', ['row' => $a], ['row' => ['admin_title' => 'A2']])]);
+        $move = $this->appliedChangeSet([$this->op('op_01', 'block.move', ['row' => $b], ['place' => ['index' => 0]])]);
+        $remove = $this->appliedChangeSet([$this->op('op_01', 'block.remove', ['row' => $a])]);
+
+        $this->engine->restore(self::DOMAIN, $remove, $this->operator);
+
+        $this->assertSame(['B', 'A2'], $this->titles());
+        foreach ([$edit, $move] as $covered) {
+            $this->assertRejected(SiteEditErrorCode::RESTORE_RESOURCE_CHANGED, fn () => $this->engine->restore(self::DOMAIN, $covered, $this->operator));
+        }
+        $this->assertSame(['B', 'A2'], $this->titles());
+    }
+
     public function testFailingOperationLeavesSiteAndChangeSetUntouched(): void
     {
         $this->blocks->seed(self::DOMAIN, self::INDEX, 'A');

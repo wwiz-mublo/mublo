@@ -153,13 +153,15 @@ final class SiteEditEngine
                 $changeSetId,
                 fn (): array => $this->runOperations($operations, $context, false)
             );
+            // 아직 record 전이라 이 묶음이 바꾸기 직전의 지문이다. 되돌린 뒤 앞선 묶음을 잇는 데 쓴다.
+            $before = $this->recorder->resourceRevisions($domainId, array_map('strval', array_keys($run['changes'])));
             $receipt = $this->recorder->record($mutation);
 
             $fingerprints = [];
             foreach ($mutation->resources() as $resource) {
                 $fingerprints[$resource->resourceId] = $resource->fingerprint;
             }
-            $this->changeSets->saveResources($changeSetId, $domainId, $this->resourceRecords($run['changes'], $fingerprints));
+            $this->changeSets->saveResources($changeSetId, $domainId, $this->resourceRecords($run['changes'], $before, $fingerprints));
 
             if (!$this->changeSets->transition($domainId, $changeSetId, ChangeSetRepository::STATUS_PREVIEWED, ChangeSetRepository::STATUS_APPLIED, [
                 'result' => $run['results'],
@@ -180,6 +182,7 @@ final class SiteEditEngine
 
     /**
      * 적용한 변경 묶음 전체를 적용 전으로 되돌린다. 그 뒤 누가 같은 자원을 고쳤으면 전부 거절한다.
+     * 겹치는 묶음은 나중 것부터 차례로 되돌릴 수 있다.
      *
      * @return array{change_set_id:string,site_revision:int,warnings:list<string>}
      * @throws SiteEditorOperationRejectedException
@@ -235,6 +238,7 @@ final class SiteEditEngine
                 }
             });
             $receipt = $this->recorder->record($mutation);
+            $this->reopenEarlierChangeSets($domainId, $resources, $mutation);
 
             if (!$this->changeSets->transition($domainId, $changeSetId, ChangeSetRepository::STATUS_APPLIED, ChangeSetRepository::STATUS_RESTORED, [
                 'restored_at' => date('Y-m-d H:i:s'),
@@ -438,10 +442,11 @@ final class SiteEditEngine
 
     /**
      * @param array<string, array<string, mixed>> $changes
+     * @param array<string, array{fingerprint:string}> $before resource_id → 적용 직전 revision 기록
      * @param array<string, string> $fingerprints resource_id → 적용 직후 fingerprint
      * @return list<array{resource_id:string,resource_type:string,restore_phase:int,change:array<string,mixed>,after_fingerprint:?string}>
      */
-    private function resourceRecords(array $changes, array $fingerprints): array
+    private function resourceRecords(array $changes, array $before, array $fingerprints): array
     {
         $records = [];
         foreach ($changes as $id => $change) {
@@ -449,6 +454,9 @@ final class SiteEditEngine
             $phase = (int) ($change['restore_phase'] ?? 0);
             // 되돌리기에 쓰지 않는 값(after·식별자)은 저장하지 않는다.
             unset($change['after'], $change['resource_id'], $change['resource_type'], $change['restore_phase']);
+            if (isset($before[$id])) {
+                $change['before_fingerprint'] = $before[$id]['fingerprint'];
+            }
             $records[] = [
                 'resource_id' => (string) $id,
                 'resource_type' => $type,
@@ -521,6 +529,34 @@ final class SiteEditEngine
                     '적용 뒤 이 변경과 겹치는 수정이 있어 되돌릴 수 없습니다.',
                     (string) $id
                 );
+            }
+        }
+    }
+
+    /**
+     * 되돌린 자원은 이 묶음을 적용하기 직전 내용이지만, 저장하면서 revision·수정 시각이 바뀌어 지문은 다르다.
+     * 바로 그 직전 상태를 만든 묶음의 지문을 지금 값으로 옮겨, 나중 묶음부터 차례로 되돌릴 수 있게 한다.
+     * 두 묶음 사이에 다른 수정이 있었으면 직전 지문이 맞지 않아 아무것도 옮기지 않는다.
+     *
+     * @param list<array{resource_id:string,change:array<string,mixed>,after_fingerprint:?string}> $resources
+     */
+    private function reopenEarlierChangeSets(int $domainId, array $resources, SiteMutationContext $mutation): void
+    {
+        $current = [];
+        foreach ($mutation->resources() as $resource) {
+            $current[$resource->resourceId] = $resource->fingerprint;
+        }
+        $changed = array_filter($resources, static fn (array $resource): bool => $resource['after_fingerprint'] !== null);
+        foreach ($changed as $resource) {
+            if (!isset($current[$resource['resource_id']])) {
+                // 지웠던 자원이 새 ID 로 되살아났다. 앞선 묶음은 옛 ID 를 가리키므로 계속 막아 둔다.
+                return;
+            }
+        }
+        foreach ($changed as $resource) {
+            $before = $resource['change']['before_fingerprint'] ?? null;
+            if (is_string($before)) {
+                $this->changeSets->replaceAfterFingerprint($domainId, $resource['resource_id'], $before, $current[$resource['resource_id']]);
             }
         }
     }
