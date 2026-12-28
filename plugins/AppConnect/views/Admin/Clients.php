@@ -174,7 +174,7 @@ if ($allowed) {
                     <div class="form-text" id="apc-name-help">기기마다 따로 등록하는 것을 권장합니다. 같은 값을 여러 기기에 넣으면 연결을 끊을 때 모두 함께 끊깁니다.</div>
                 </div>
                 <div class="form-label" id="apc-permissions-title">허용할 작업 <span class="text-danger">*</span></div>
-                <div class="form-text mt-0 mb-2">앱이 쓸 기능만 고르고 나머지는 허용 안 함으로 두세요.</div>
+                <div class="alert alert-info small py-2 mb-2">앱이 쓸 기능만 고르고 나머지는 허용 안 함으로 두세요.</div>
                 <ul class="list-group" aria-labelledby="apc-permissions-title">
                     <?php foreach ($features as $key => $feature): ?>
                     <li class="list-group-item">
