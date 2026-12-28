@@ -99,8 +99,9 @@ final class SitePreviewOverlayLoader
     private function loadConfig(int $domainId, array $resources, Context $context): array
     {
         $site = $resources['config:site']['after']['values'] ?? null;
+        $company = $resources['config:company']['after']['values'] ?? null;
         $theme = $resources['config:theme']['after']['values'] ?? null;
-        if (!is_array($site) && !is_array($theme)) {
+        if (!is_array($site) && !is_array($company) && !is_array($theme)) {
             return [];
         }
         $domain = $context->getDomainInfo();
@@ -110,7 +111,7 @@ final class SitePreviewOverlayLoader
         $errors = $this->failure($this->theme->replace(new ThemeReadSnapshot(
             $domainId,
             is_array($site) ? array_replace($domain->getSiteConfig(), $site) : $domain->getSiteConfig(),
-            $domain->getCompanyConfig(),
+            is_array($company) ? array_replace($domain->getCompanyConfig(), $company) : $domain->getCompanyConfig(),
             $domain->getSeoConfig(),
             is_array($theme) ? array_replace($domain->getThemeConfig(), $theme) : $domain->getThemeConfig()
         )));

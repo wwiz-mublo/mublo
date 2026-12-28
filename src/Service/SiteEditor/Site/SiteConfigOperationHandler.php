@@ -15,22 +15,23 @@ use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use Mublo\Service\SiteEditor\SiteEditRejection;
 
 /**
- * site.update·theme.apply 도구 — 사이트 설정 일부와 프론트 스킨을 고친다.
+ * site.update·company.update·theme.apply 도구 — 사이트 설정 일부, 회사 정보, 프론트 스킨을 고친다.
  *
  * | 도구 | target | input |
  * |---|---|---|
  * | site.update | {} | SITE_FIELDS 중 고칠 것 |
+ * | company.update | {} | COMPANY_FIELDS 중 고칠 것. 빈 문자열은 지운다 |
  * | theme.apply | {} | THEME_FIELDS 중 바꿀 스킨 {frame: "basic", ...} |
  *
  * - 운영 설정(관리자 메일·가입·비밀번호 정책·검색·시간대 등)은 다루지 않는다. 화면 모습에 관한 키만 연다.
  * - 관리자 스킨(admin)과 패키지 프레임 오버라이드는 다루지 않는다.
  * - super_ 스킨은 최고관리자만 고를 수 있다. 저장 경로가 SUPER 도메인 여부를 한 번 더 본다.
  *
- * 저장은 기존 설정 저장 경로(DomainSettingsService)로 하고, 자원은 그 경로가 기록하는 config:site·config:theme 다.
+ * 저장은 기존 설정 저장 경로(DomainSettingsService)로 하고, 자원은 그 경로가 기록하는 config:site·config:company·config:theme 다.
  */
 final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInterface, SiteEditorToolOptionsInterface
 {
-    public const TOOLS = ['site.update', 'theme.apply'];
+    public const TOOLS = ['site.update', 'company.update', 'theme.apply'];
 
     /** site.update 로 고칠 수 있는 site_config 키. */
     public const SITE_FIELDS = [
@@ -39,6 +40,12 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
         'sidebar_left_mobile', 'sidebar_right_mobile',
         'layout_max_width', 'content_max_width', 'use_main_layout',
         'front_theme_default',
+    ];
+
+    /** company.update 로 고칠 수 있는 company_config 키 — 관리자 '회사 정보' 화면과 같다. */
+    public const COMPANY_FIELDS = [
+        'name', 'owner', 'tel', 'fax', 'email', 'business_number', 'tongsin_number',
+        'zipcode', 'address', 'address_detail', 'privacy_officer', 'privacy_email', 'cs_tel', 'cs_time',
     ];
 
     /** theme.apply 로 바꿀 수 있는 theme_config 키(프론트 스킨). */
@@ -98,6 +105,8 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
         }
         if ($tool === 'site.update') {
             $this->assertSiteValues($input);
+        } elseif ($tool === 'company.update') {
+            $operation['input'] = $this->companyValues($input);
         } else {
             $this->assertThemeValues($input, (bool) ($context->snapshot['actor']['is_super'] ?? false));
         }
@@ -114,7 +123,7 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
     {
         $mutation = $context->mutationContext;
         if ($mutation === null) {
-            throw new \LogicException('site.update·theme.apply must run inside a site mutation context.');
+            throw new \LogicException('site.update·company.update·theme.apply must run inside a site mutation context.');
         }
         $operation = $this->validate($operation, $context);
         $input = (array) $operation['input'];
@@ -125,6 +134,12 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
             $this->ensure($this->settings->updateSiteConfig($domainId, $input, $mutation));
             $after = self::pick($this->settings->getSiteConfig($domainId), self::SITE_FIELDS);
             return $this->result('site', $before, $after, array_keys($input));
+        }
+        if ($operation['tool'] === 'company.update') {
+            $before = self::pick($this->settings->getCompanyConfig($domainId), self::COMPANY_FIELDS);
+            $this->ensure($this->settings->updateCompanyConfig($domainId, $input, $mutation));
+            $after = self::pick($this->settings->getCompanyConfig($domainId), self::COMPANY_FIELDS);
+            return $this->result('company', $before, $after, array_keys($input));
         }
 
         $before = self::pick($this->settings->getThemeConfig($domainId), self::THEME_FIELDS);
@@ -198,6 +213,34 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
                 throw $this->invalid("사이트 설정 {$field} 값이 올바르지 않습니다.");
             }
         }
+    }
+
+    /**
+     * 화면 하단·약관·검색 결과 데이터에 들어가는 값이라 태그 없는 글만 받는다. 줄바꿈은 상담시간에만 쓴다.
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, string> 앞뒤 공백을 뺀 값
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    private function companyValues(array $values): array
+    {
+        $unknown = array_diff(array_keys($values), self::COMPANY_FIELDS);
+        if ($unknown !== []) {
+            throw $this->invalid('company.update 로 바꿀 수 없는 정보입니다: ' . implode(', ', $unknown));
+        }
+        $clean = [];
+        foreach ($values as $field => $value) {
+            $multiline = $field === 'cs_time';
+            $value = is_string($value) ? trim(str_replace("\r\n", "\n", $value)) : null;
+            if ($value === null
+                || mb_strlen($value) > ($multiline ? 500 : 200)
+                || preg_match($multiline ? '/[<>]|[^\P{Cc}\n]/u' : '/[<>]|\p{Cc}/u', $value) !== 0
+                || (in_array($field, ['email', 'privacy_email'], true) && $value !== '' && filter_var($value, FILTER_VALIDATE_EMAIL) === false)) {
+                throw $this->invalid("회사 정보 {$field} 값이 올바르지 않습니다.");
+            }
+            $clean[$field] = $value;
+        }
+        return $clean;
     }
 
     /**

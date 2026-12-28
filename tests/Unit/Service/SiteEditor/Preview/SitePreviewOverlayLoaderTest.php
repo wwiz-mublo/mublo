@@ -123,6 +123,7 @@ final class SitePreviewOverlayLoaderTest extends TestCase
             SiteEditHarness::op('op_01', 'menu.add', ['parent' => $home['node_id']], ['label' => 'Child', 'url' => '/child']),
             SiteEditHarness::op('op_02', 'site.update', [], ['site_title' => '미리보기 이름']),
             SiteEditHarness::op('op_03', 'theme.apply', [], ['frame' => 'basic']),
+            SiteEditHarness::op('op_04', 'company.update', [], ['name' => '미리보기 상호']),
         ]);
         $context = $this->context('/');
 
@@ -135,6 +136,7 @@ final class SitePreviewOverlayLoaderTest extends TestCase
         $snapshot = $this->themeOverlay->snapshot(self::DOMAIN);
         $this->assertSame('미리보기 이름', $snapshot?->siteConfig['site_title']);
         $this->assertSame('basic', $snapshot?->themeConfig['frame']);
+        $this->assertSame('미리보기 상호', $snapshot?->companyConfig['name']);
         $this->assertSame([$context], $this->reapplied, '설정을 덧씌운 뒤 Context 를 다시 계산한다');
     }
 
