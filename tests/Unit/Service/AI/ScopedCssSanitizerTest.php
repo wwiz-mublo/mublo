@@ -42,6 +42,72 @@ class ScopedCssSanitizerTest extends TestCase
         $this->assertNotEmpty($result['warnings']);
     }
 
+    public function testKeyframesAreScopedSoBlocksDoNotShareNames(): void
+    {
+        $result = (new ScopedCssSanitizer())->sanitizeWithReport(
+            '/* 지도 */ .map { animation: flow 9s linear infinite, fade 2s; } @keyframes flow { from { opacity: 0; } 50.5%, to { opacity: 1; position: fixed; } }'
+            . '@keyframes fade { 0% { background: url(//evil.test/x); } 100% { color: red; } }',
+            'mublo-block-0123456789ab'
+        );
+
+        $this->assertStringContainsString('@keyframes mublo-block-0123456789ab-flow {', $result['css']);
+        $this->assertStringContainsString('50.5%, to { opacity: 1; }', $result['css']);
+        $this->assertStringContainsString(
+            '.mublo-block-0123456789ab .map { animation: mublo-block-0123456789ab-flow 9s linear infinite, mublo-block-0123456789ab-fade 2s; }',
+            $result['css'],
+            '주석이 앞에 있어도 규칙이 남는다'
+        );
+        $this->assertStringContainsString("@media (prefers-reduced-motion: reduce) {\n.mublo-block-0123456789ab .map { animation: none; }", $result['css']);
+        $this->assertStringNotContainsString('url', $result['css']);
+        $this->assertStringNotContainsString('fixed', $result['css']);
+        $this->assertSame(['@keyframes 에서 허용되지 않는 CSS 속성을 제외했습니다: position, background'], $result['warnings']);
+    }
+
+    public function testRewritingASavedBlockDoesNotStackScopes(): void
+    {
+        $sanitizer = new ScopedCssSanitizer();
+        $first = $sanitizer->sanitize('.a { animation-name: spin; } @keyframes spin { to { opacity: 0; } }', 'mublo-block-0123456789ab');
+        $again = $sanitizer->sanitizeWithReport(str_replace('.mublo-block-0123456789ab ', '', $first), 'mublo-block-ba9876543210');
+
+        $this->assertStringContainsString('@keyframes mublo-block-ba9876543210-spin {', $again['css']);
+        $this->assertStringContainsString('animation-name: mublo-block-ba9876543210-spin', $again['css']);
+        $this->assertSame(1, substr_count($again['css'], '@media'));
+        $this->assertStringNotContainsString('0123456789ab', $again['css']);
+        $this->assertSame([], $again['warnings']);
+    }
+
+    public function testAnimationsInsideSeveralMediaBlocksAreScoped(): void
+    {
+        $css = (new ScopedCssSanitizer())->sanitize(
+            '@keyframes glow { to { opacity: 0; } } @media (max-width: 700px) { .x { top: 0; color: red; } } @media (min-width: 701px) { .x { animation: glow 1s; } }',
+            's'
+        );
+
+        $this->assertStringContainsString('.s .x { animation: s-glow 1s; }', $css);
+        $this->assertStringEndsWith("(prefers-reduced-motion: reduce) {\n.s .x { animation: none; }\n}", $css);
+    }
+
+    #[DataProvider('brokenKeyframes')]
+    public function testKeyframesCannotSmuggleOtherRules(string $css): void
+    {
+        $result = (new ScopedCssSanitizer())->sanitize($css, 'scope');
+        $this->assertStringNotContainsString('evil', $result);
+        $this->assertStringNotContainsString('body', $result);
+    }
+
+    public static function brokenKeyframes(): array
+    {
+        return [
+            ['@keyframes a { from { color: red; } } body { color: red; } } .x { color: red; }'],
+            ['@keyframes a { body { color: red; } }'],
+            ['@keyframes a { @import "evil"; from { color: red; } }'],
+            ['@keyframes evil"x { from { color: red; } }'],
+            ['@keyframes infinite { from { width: 1px; } } .x { animation: infinite; } .evil::before { color: red; }'],
+            ['@keyframes a { from { color: red; background: u/**/rl(evil); } }'],
+            ['.x { color: red; @keyframes evil { from { color: red; } } }'],
+        ];
+    }
+
     public static function dangerousCss(): array
     {
         return [

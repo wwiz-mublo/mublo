@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Service\SiteEditor\Block;
 
+use Mublo\Contract\Block\HtmlBlockDraftInterface;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
@@ -31,6 +32,32 @@ final class BlockColumnBuilderTest extends TestCase
         $column = $this->builder->build(7, 'scope', SiteEditHarness::htmlColumn('<p>글</p>'), 0);
 
         self::assertNull($column['width']);
+    }
+
+    public function testReportsWhatTheSanitizerRemoved(): void
+    {
+        $html = new class implements HtmlBlockDraftInterface {
+            public function prompts(int $domainId, string $request, ?array $current = null): array
+            {
+                return ['system' => '', 'user' => '', 'schema' => []];
+            }
+
+            public function finalize(int $domainId, string $scopeKey, string $request, array $result, ?array $current = null): array
+            {
+                return [
+                    'html' => $result['html'], 'css' => '', 'notes' => '',
+                    'audit' => ['errors' => [['code' => 'x', 'message' => '모바일에서 넘칩니다.']]],
+                    'warnings' => ['CSS를 제외했습니다.', '[반응형 검사] 오류 1건'],
+                ];
+            }
+        };
+        $builder = new BlockColumnBuilder($html);
+        $added = $patched = [];
+        $builder->build(7, 'scope', SiteEditHarness::htmlColumn('<p>글</p>'), 0, $added);
+        $builder->patch(7, 'scope', ['content_type' => 'html', 'content_config' => []], ['index' => 0] + SiteEditHarness::htmlColumn('<p>글</p>'), $patched);
+
+        self::assertSame(['CSS를 제외했습니다.', '모바일에서 넘칩니다.'], $added);
+        self::assertSame($added, $patched);
     }
 
     public function testPatchStoresWidthAsPercentAndKeepsItWhenOmitted(): void

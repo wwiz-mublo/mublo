@@ -51,6 +51,8 @@ class ResponsiveCssAuditor
         $warnings = [];
 
         $css = preg_replace('#/\*.*?\*/#s', '', $css) ?? $css;
+        // 움직임의 단계(from·50%)는 선택자가 아니다.
+        $css = preg_replace('/@keyframes\s+[\w-]+\s*\{(?:[^{}]*+\{[^{}]*+\})*+\s*+\}/i', '', $css) ?? $css;
         [$flatRules, $mediaBlocks] = $this->parse($css);
 
         // @media 안에서 재선언된 선택자는 flex/grid 검사에서 면제한다 —
@@ -58,7 +60,10 @@ class ResponsiveCssAuditor
         $mediaSelectors = [];
         $hasReducedMotionMedia = false;
         foreach ($mediaBlocks as $block) {
-            if (str_contains($block['condition'], 'prefers-reduced-motion')) $hasReducedMotionMedia = true;
+            if (str_contains($block['condition'], 'prefers-reduced-motion')) {
+                $hasReducedMotionMedia = true;
+                continue; // 화면 크기에 따른 전환이 아니다
+            }
             foreach ($block['rules'] as $rule) {
                 foreach ($rule['selectors'] as $selector) {
                     $mediaSelectors[$this->displaySelector($selector, $scope)] = true;

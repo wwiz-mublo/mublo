@@ -18,7 +18,7 @@ class HtmlBlockPromptBuilderTest extends TestCase
         $this->assertStringContainsString('not only heroes', $prompt['system']);
         $this->assertStringContainsString('Do not insert manual <br> in headings', $prompt['system']);
         $this->assertStringNotContainsString('2.5vw', $prompt['system']);
-        $this->assertStringContainsString('The only @rule allowed is @media', $prompt['system']);
+        $this->assertStringContainsString('The only @rules allowed are top-level @keyframes', $prompt['system']);
         $this->assertStringContainsString('grid-auto-flow', $prompt['system']);
         $this->assertStringContainsString('.mublo-slider-track', $prompt['system']);
         $this->assertStringContainsString('.mublo-tab-list', $prompt['system']);

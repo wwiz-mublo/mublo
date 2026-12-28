@@ -74,10 +74,11 @@ final class BlockColumnBuilder
      * 새 칸 payload.
      *
      * @param array<string, mixed> $spec
+     * @param list<string> $warnings 저장하면서 버린 내용 (누적)
      * @return array<string, mixed>
      * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
      */
-    public function build(int $domainId, string $scopeKey, array $spec, int $index): array
+    public function build(int $domainId, string $scopeKey, array $spec, int $index, array &$warnings = []): array
     {
         $type = (string) $spec['content_type'];
         return [
@@ -86,7 +87,7 @@ final class BlockColumnBuilder
             'width' => isset($spec['width']) ? self::percent($spec['width']) : null, // 없으면 렌더러가 균등하게 나눈다
             'is_active' => 1,
             'content_type' => $type,
-            'content_config' => $this->contentConfig($domainId, $scopeKey, $type, null, $spec),
+            'content_config' => $this->contentConfig($domainId, $scopeKey, $type, null, $spec, $warnings),
         ];
     }
 
@@ -95,10 +96,11 @@ final class BlockColumnBuilder
      *
      * @param array<string, mixed> $current 기존 칸(portable 형식)
      * @param array<string, mixed> $spec
+     * @param list<string> $warnings 저장하면서 버린 내용 (누적)
      * @return array<string, mixed>
      * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
      */
-    public function patch(int $domainId, string $scopeKey, array $current, array $spec): array
+    public function patch(int $domainId, string $scopeKey, array $current, array $spec, array &$warnings = []): array
     {
         $currentType = (string) ($current['content_type'] ?? '');
         $type = is_string($spec['content_type'] ?? null) ? $spec['content_type'] : $currentType;
@@ -115,7 +117,7 @@ final class BlockColumnBuilder
         $currentConfig = $type === $currentType && is_array($current['content_config'] ?? null) ? $current['content_config'] : null;
         $current['content_type'] = $type;
         unset($current['content_kind'], $current['content_skin'], $current['content_items']);
-        $current['content_config'] = $this->contentConfig($domainId, $scopeKey, $type, $currentConfig, $spec);
+        $current['content_config'] = $this->contentConfig($domainId, $scopeKey, $type, $currentConfig, $spec, $warnings);
         return $current;
     }
 
@@ -142,10 +144,11 @@ final class BlockColumnBuilder
     /**
      * @param array<string, mixed>|null $currentConfig
      * @param array<string, mixed> $spec
+     * @param list<string> $warnings 저장하면서 버린 내용 (누적)
      * @return array<string, mixed>
      * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
      */
-    private function contentConfig(int $domainId, string $scopeKey, string $type, ?array $currentConfig, array $spec): array
+    private function contentConfig(int $domainId, string $scopeKey, string $type, ?array $currentConfig, array $spec, array &$warnings): array
     {
         if ($type === 'html') {
             $draft = $spec['html_draft'] ?? null;
@@ -167,6 +170,17 @@ final class BlockColumnBuilder
                 );
             } catch (\InvalidArgumentException $e) {
                 throw SiteEditRejection::of(SiteEditErrorCode::CONTENT_REJECTED, $e->getMessage());
+            }
+            foreach ($final['warnings'] as $warning) {
+                // 관리자 편집 화면의 진단을 보라는 요약이다. 아래에서 오류를 그대로 전한다.
+                if (!str_starts_with($warning, '[반응형 검사]')) {
+                    $warnings[] = $warning;
+                }
+            }
+            foreach ((array) ($final['audit']['errors'] ?? []) as $error) {
+                if (is_string($error['message'] ?? null)) {
+                    $warnings[] = $error['message'];
+                }
             }
             return ['html' => $final['html'], 'css' => $final['css']];
         }

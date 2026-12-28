@@ -12,12 +12,21 @@ namespace Mublo\Service\AI;
  * - 속성은 HtmlBlockAiPolicy::CSS_PROPERTIES 허용 목록만
  * - @media: 조건 화이트리스트(min/max-width 등, screen/all만) 전체 일치 시
  *   본문을 동일 규칙 검사기로 재귀 정화. 중첩 @는 해당 블록 폐기(깊이 1)
- * - 그 외 @규칙(@import/@font-face/@keyframes 등)이 남아 있으면 CSS 전체 폐기
+ * - 최상위 @keyframes: 이름에 스코프를 붙이고(전역 이름 충돌 방지), 단계와 속성을 검사한다
+ * - 그 외 @규칙(@import/@font-face 등)이 남아 있으면 CSS 전체 폐기
  *   (평면 파서가 오파싱으로 우회당하지 않도록 — 기존 보수성 유지)
  */
 class ScopedCssSanitizer
 {
     private const MAX_MEDIA_BLOCKS = 12;
+    private const MAX_KEYFRAMES = 12;
+
+    /** animation 단축 속성에서 값으로 읽혀 이름으로 쓸 수 없는 말 */
+    private const RESERVED_ANIMATION_NAMES = [
+        'none', 'initial', 'inherit', 'unset', 'revert', 'infinite', 'normal', 'reverse', 'alternate', 'alternate-reverse',
+        'forwards', 'backwards', 'both', 'running', 'paused', 'linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out',
+        'step-start', 'step-end',
+    ];
 
     /**
      * @media 조건 화이트리스트 — 피처: 값 패턴. 전체 일치만 통과.
@@ -55,9 +64,18 @@ class ScopedCssSanitizer
             return ['css' => '', 'warnings' => ['지원하지 않는 CSS 구조는 제외하고 HTML만 적용했습니다.']];
         }
 
+        // 주석이 선택자에 붙으면 멀쩡한 규칙이 버려진다. 값 검사는 주석을 지운 뒤의 글로 한다.
+        $css = preg_replace('#/\*.*?\*/#s', '', $css) ?? '';
+
+        // 최상위 @keyframes 를 먼저 꺼낸다 — 아래 규칙의 animation 이름을 바꿔야 한다.
+        $names = [];
+        $handlesReducedMotion = stripos($css, 'prefers-reduced-motion') !== false;
+        [$css, $keyframes] = $this->extractKeyframes($css, $scope, $names, $warnings);
+
         // 1단계: 화이트리스트 @media 블록 추출 (본문은 재귀 정화)
         $mediaRules = [];
-        $css = $this->extractMediaBlocks($css, $scope, $mediaRules, $warnings);
+        $animated = [];
+        $css = $this->extractMediaBlocks($css, $scope, $names, $mediaRules, $animated, $warnings);
 
         // 2단계: @media 외 @규칙이 남아 있으면 전체 폐기 — 평면 파서 우회 방지
         if (str_contains($css, '@')) {
@@ -65,8 +83,8 @@ class ScopedCssSanitizer
         }
 
         // 3단계: 평면 규칙 정화
-        $stats = ['selectors' => 0, 'properties' => []];
-        $rules = $this->sanitizeRules($css, $scope, $stats);
+        $stats = ['selectors' => 0, 'properties' => [], 'animated' => []];
+        $rules = $this->sanitizeRules($css, $scope, $names, $stats);
 
         if (!preg_match('/[^{}]+\{[^{}]*\}/s', $css) && !$mediaRules && trim($css) !== '') {
             return ['css' => '', 'warnings' => ['해석할 수 없는 CSS는 제외하고 HTML만 반영했습니다.']];
@@ -76,11 +94,17 @@ class ScopedCssSanitizer
 
         if ($stats['selectors'] > 0) $warnings[] = "허용되지 않는 CSS 선택자 {$stats['selectors']}개를 제외했습니다.";
         if ($stats['properties']) {
-            $names = implode(', ', array_slice(array_keys($stats['properties']), 0, 5));
-            $warnings[] = '허용되지 않는 CSS 속성을 제외했습니다: ' . $names;
+            $warnings[] = '허용되지 않는 CSS 속성을 제외했습니다: ' . implode(', ', array_slice(array_keys($stats['properties']), 0, 5));
+        }
+
+        $animated = array_unique([...$stats['animated'], ...$animated]);
+        if ($animated && !$handlesReducedMotion) {
+            // 움직임을 줄이도록 설정한 방문자에게는 멈춘 모습을 보인다.
+            $mediaRules[] = "@media (prefers-reduced-motion: reduce) {\n" . implode(', ', $animated) . " { animation: none; }\n}";
         }
 
         $all = array_merge($rules, $mediaRules);
+        if ($all) $all = array_merge($keyframes, $all);
         if (!$all) $warnings[] = '안전하게 적용할 CSS가 없어 HTML만 반영했습니다.';
 
         return [
@@ -92,10 +116,11 @@ class ScopedCssSanitizer
     /**
      * 평면 규칙 문자열을 정화해 스코프된 규칙 배열로 반환
      *
-     * @param array{selectors: int, properties: array<string, true>} $stats 드롭 통계 (누적)
+     * @param array<string, string> $names @keyframes 이름 → 스코프를 붙인 이름
+     * @param array{selectors: int, properties: array<string, true>, animated: list<string>} $stats 드롭 통계와 움직이는 선택자 (누적)
      * @return string[]
      */
-    private function sanitizeRules(string $flatCss, string $scope, array &$stats): array
+    private function sanitizeRules(string $flatCss, string $scope, array $names, array &$stats): array
     {
         preg_match_all('/([^{}]+)\{([^{}]*)\}/s', $flatCss, $matches, PREG_SET_ORDER);
         if (!$matches) return [];
@@ -110,30 +135,123 @@ class ScopedCssSanitizer
             if (!$selectors) continue;
 
             $declarations = [];
-            foreach (explode(';', $match[2]) as $declaration) {
-                $declaration = trim($declaration);
-                if ($declaration === '' || !str_contains($declaration, ':')) continue;
-                [$property, $value] = array_map('trim', explode(':', $declaration, 2));
-                $property = strtolower($property);
-                if (!in_array($property, HtmlBlockAiPolicy::CSS_PROPERTIES, true) || !$this->isSafeValue($value)) {
-                    $stats['properties'][$property ?: 'unknown'] = true;
-                    continue;
+            $animated = false;
+            foreach ($this->declarations($match[2], [...HtmlBlockAiPolicy::CSS_PROPERTIES, ...HtmlBlockAiPolicy::ANIMATION_PROPERTIES], $stats) as [$property, $value]) {
+                if ($property === 'animation' || $property === 'animation-name') {
+                    $value = $this->scopeAnimationNames($value, $names);
+                    $animated = $animated || strtolower($value) !== 'none';
                 }
                 $declarations[] = $property . ': ' . $value;
             }
             if ($declarations) $rules[] = implode(', ', $selectors) . " { " . implode('; ', $declarations) . '; }';
+            if ($animated) $stats['animated'] = array_values(array_unique([...$stats['animated'], ...$selectors]));
         }
 
         return $rules;
     }
 
     /**
+     * 허용한 속성과 안전한 값만 남긴다.
+     *
+     * @param list<string> $allowed
+     * @param array{selectors: int, properties: array<string, true>, animated: list<string>} $stats
+     * @return list<array{string, string}>
+     */
+    private function declarations(string $body, array $allowed, array &$stats): array
+    {
+        $kept = [];
+        foreach (explode(';', $body) as $declaration) {
+            $declaration = trim($declaration);
+            if ($declaration === '' || !str_contains($declaration, ':')) continue;
+            [$property, $value] = array_map('trim', explode(':', $declaration, 2));
+            $property = strtolower($property);
+            if (!in_array($property, $allowed, true) || !$this->isSafeValue($value)) {
+                $stats['properties'][$property ?: 'unknown'] = true;
+                continue;
+            }
+            $kept[] = [$property, $value];
+        }
+        return $kept;
+    }
+
+    /** @param array<string, string> $names */
+    private function scopeAnimationNames(string $value, array $names): string
+    {
+        return preg_replace_callback(
+            '/(?<![\w-])[A-Za-z_][\w-]*(?![\w(-])/',
+            static fn (array $m): string => $names[$m[0]] ?? $m[0],
+            $value
+        ) ?? $value;
+    }
+
+    /**
+     * 최상위 @keyframes 를 꺼내 정화하고, 남은 CSS 를 돌려준다. 모양이 틀린 것은 그대로 남겨 전체 폐기로 보낸다.
+     *
+     * @param array<string, string> $names     원래 이름 → 스코프를 붙인 이름 (누적)
+     * @param string[]              $warnings  경고 (누적)
+     * @return array{string, list<string>} 남은 CSS, 정화된 @keyframes
+     */
+    private function extractKeyframes(string $css, string $scope, array &$names, array &$warnings): array
+    {
+        $keyframes = [];
+        $stats = ['selectors' => 0, 'properties' => [], 'animated' => []];
+        $depthAt = static fn (int $offset): int => substr_count($css, '{', 0, $offset) - substr_count($css, '}', 0, $offset);
+        $rest = preg_replace_callback(
+            '/@keyframes\s+([A-Za-z_][\w-]{0,99})\s*\{((?:[^{}]*+\{[^{}]*+\})*+)\s*+\}/i',
+            function (array $match) use ($scope, $depthAt, &$names, &$keyframes, &$stats, &$warnings): string {
+                [$block, $offset] = $match[0];
+                if ($depthAt($offset) !== 0) return $block;
+                $name = $match[1][0];
+                if (in_array(strtolower($name), self::RESERVED_ANIMATION_NAMES, true)) {
+                    $warnings[] = '이름으로 쓸 수 없는 @keyframes 를 제외했습니다: ' . $name;
+                    return '';
+                }
+                if (count($keyframes) >= self::MAX_KEYFRAMES) {
+                    $warnings[] = '@keyframes 가 너무 많아 초과분을 제외했습니다.';
+                    return '';
+                }
+                $steps = [];
+                preg_match_all('/([^{}]+)\{([^{}]*)\}/s', $match[2][0], $parts, PREG_SET_ORDER);
+                foreach ($parts as $part) {
+                    $points = array_map('trim', explode(',', strtolower($part[1])));
+                    if (preg_grep('/^(?:from|to|\d{1,3}(?:\.\d+)?%)$/D', $points, PREG_GREP_INVERT)) {
+                        $stats['selectors']++;
+                        continue;
+                    }
+                    $body = array_map(
+                        static fn (array $d): string => $d[0] . ': ' . $d[1],
+                        $this->declarations($part[2], HtmlBlockAiPolicy::CSS_PROPERTIES, $stats)
+                    );
+                    if ($body) $steps[] = implode(', ', $points) . ' { ' . implode('; ', $body) . '; }';
+                }
+                if ($steps) {
+                    // 이미 저장한 블록을 다시 고칠 때 앞선 스코프가 쌓이지 않게 한다.
+                    $names[$name] = $scope . '-' . preg_replace('/^mublo-[a-z]+-[0-9a-f]{12}-/', '', $name);
+                    $keyframes[] = "@keyframes {$names[$name]} {\n" . implode("\n", $steps) . "\n}";
+                }
+                return '';
+            },
+            $css,
+            -1,
+            $count,
+            PREG_OFFSET_CAPTURE
+        );
+        if ($stats['selectors'] > 0) $warnings[] = "해석할 수 없는 @keyframes 단계 {$stats['selectors']}개를 제외했습니다.";
+        if ($stats['properties']) {
+            $warnings[] = '@keyframes 에서 허용되지 않는 CSS 속성을 제외했습니다: ' . implode(', ', array_slice(array_keys($stats['properties']), 0, 5));
+        }
+        return [$rest ?? $css, $keyframes];
+    }
+
+    /**
      * 최상위 @media 블록을 균형 매칭으로 추출·정화하고, 남은 CSS를 반환
      *
+     * @param array<string, string> $names @keyframes 이름 → 스코프를 붙인 이름
      * @param string[] $mediaRules 정화된 @media 블록 출력 (누적)
+     * @param string[] $animated   움직이는 선택자 (누적)
      * @param string[] $warnings   경고 (누적)
      */
-    private function extractMediaBlocks(string $css, string $scope, array &$mediaRules, array &$warnings): string
+    private function extractMediaBlocks(string $css, string $scope, array $names, array &$mediaRules, array &$animated, array &$warnings): string
     {
         $out = '';
         $offset = 0;
@@ -178,12 +296,12 @@ class ScopedCssSanitizer
                 continue;
             }
 
-            $stats = ['selectors' => 0, 'properties' => []];
-            $rules = $this->sanitizeRules($body, $scope, $stats);
+            $stats = ['selectors' => 0, 'properties' => [], 'animated' => []];
+            $rules = $this->sanitizeRules($body, $scope, $names, $stats);
+            array_push($animated, ...$stats['animated']);
             if ($stats['selectors'] > 0) $warnings[] = "허용되지 않는 CSS 선택자 {$stats['selectors']}개를 제외했습니다.";
             if ($stats['properties']) {
-                $names = implode(', ', array_slice(array_keys($stats['properties']), 0, 5));
-                $warnings[] = '허용되지 않는 CSS 속성을 제외했습니다: ' . $names;
+                $warnings[] = '허용되지 않는 CSS 속성을 제외했습니다: ' . implode(', ', array_slice(array_keys($stats['properties']), 0, 5));
             }
             if ($rules) {
                 $mediaRules[] = '@media ' . $condition . " {\n" . implode("\n", $rules) . "\n}";

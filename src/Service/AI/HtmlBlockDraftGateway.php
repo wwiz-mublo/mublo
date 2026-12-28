@@ -73,8 +73,16 @@ final class HtmlBlockDraftGateway implements HtmlBlockDraftInterface
             'css' => $final['css'],
             'notes' => $final['notes'],
             'audit' => $final['audit'],
-            'warnings' => $final['warnings'],
+            'warnings' => [...$this->removedTags($result['html']), ...$final['warnings']],
         ];
+    }
+
+    /** @return list<string> 저장할 때 지운 태그 알림 */
+    private function removedTags(string $html): array
+    {
+        preg_match_all('/<([a-z][a-z0-9-]*)/i', $html, $matches);
+        $removed = array_diff(array_unique(array_map('strtolower', $matches[1])), HtmlBlockAiPolicy::EDITABLE_ELEMENTS);
+        return $removed === [] ? [] : ['허용되지 않는 태그를 제외했습니다: ' . implode(', ', array_slice(array_values($removed), 0, 5))];
     }
 
     /**

@@ -11,6 +11,8 @@ final class HtmlBlockAiPolicy
         'details', 'summary', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'br', 'hr', 'a',
         // P2 표현력 확장: 아이콘(<i class="bi-*">)·이미지(/storage/ 상대 경로 한정 — 새니타이저가 src 검증)
         'i', 'img',
+        // 줄 모양을 그대로 살려야 하는 글(아스키 아트·코드)
+        'pre',
     ];
 
     public const REMOVE_ELEMENTS = [
@@ -35,14 +37,40 @@ final class HtmlBlockAiPolicy
         'scroll-snap-align', 'scroll-behavior',
         // P2 표현력 확장 (품질 검토 P2-4) — 오버레이·네트워크 벡터가 아닌 안전군.
         // url()은 값 검증이 차단하므로 background 계열은 그라디언트 전용이 된다.
-        // position/z-index/inset/animation(@keyframes)/content는 계속 불허.
+        // position/z-index/inset/content는 계속 불허.
         'background', 'background-image', 'background-position', 'background-size',
         'background-repeat', 'background-clip',
         'transition', 'transition-property', 'transition-duration', 'transition-timing-function',
         'transition-delay', 'transform', 'transform-origin',
         'text-shadow', 'outline', 'outline-offset', 'outline-color', 'outline-style', 'outline-width',
-        'cursor', 'aspect-ratio', 'object-fit', 'object-position', 'visibility',
+        'cursor', 'aspect-ratio', 'object-fit', 'object-position', 'visibility', 'box-sizing',
     ];
+
+    /**
+     * 움직임. 이름은 ScopedCssSanitizer가 블록 스코프를 붙여 다른 블록의 @keyframes와 섞이지 않게 한다.
+     * @keyframes 안에서는 CSS_PROPERTIES만 쓸 수 있다.
+     */
+    public const ANIMATION_PROPERTIES = [
+        'animation', 'animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay',
+        'animation-iteration-count', 'animation-direction', 'animation-fill-mode',
+    ];
+
+    /**
+     * 외부 편집 앱의 AI가 알아야 할 규칙. 여기 없는 것은 저장할 때 빠진다.
+     *
+     * @return array<string, list<string>|string>
+     */
+    public static function rules(): array
+    {
+        return [
+            'elements' => self::EDITABLE_ELEMENTS,
+            'css_properties' => [...self::CSS_PROPERTIES, ...self::ANIMATION_PROPERTIES],
+            'at_rules' => '@media(너비·높이·방향·prefers-*·hover·pointer)와 최상위 @keyframes 만. 다른 @규칙이 하나라도 있으면 CSS 전체를 버린다',
+            'selectors' => '클래스로 시작한다. 태그·#id·*·가상 요소(::before 등)는 쓸 수 없고 :hover 같은 상태는 된다',
+            'values' => 'url()·var()·!important 는 쓸 수 없다',
+            'attributes' => 'id·data-*·hidden·on* 은 지운다. 링크는 / 로 시작하는 사이트 안 주소, 이미지는 /storage/ 로 시작하는 주소만 된다',
+        ];
+    }
 
     public const SLIDER_ROOT_CLASS = 'mublo-slider';
     public const SLIDER_TRACK_CLASS = 'mublo-slider-track';

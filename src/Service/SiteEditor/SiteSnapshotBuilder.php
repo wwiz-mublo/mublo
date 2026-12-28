@@ -15,6 +15,7 @@ use Mublo\Core\Block\BlockRegistry;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\Block\BlockRowService;
 use Mublo\Service\Domain\DomainSettingsService;
+use Mublo\Service\AI\HtmlBlockAiPolicy;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 
@@ -187,7 +188,7 @@ final class SiteSnapshotBuilder
     /** @return list<array<string, mixed>> */
     private function contentTypes(int $domainId): array
     {
-        $types = [['content_type' => 'html', 'editable' => true, 'note' => '정적 HTML·CSS 만(스크립트 불가). 칸 명세는 html_draft{request, html, css}.']];
+        $types = [['content_type' => 'html', 'editable' => true, 'note' => '정적 HTML·CSS 만(스크립트 불가). 칸 명세는 html_draft{request, html, css}.', 'rules' => HtmlBlockAiPolicy::rules()]];
         foreach (array_keys(BlockRegistry::getContentTypes()) as $type) {
             $type = (string) $type;
             if ($type === 'html') {

@@ -100,6 +100,7 @@ final class SiteEditPromptBuilder
   그 밖의 타입은 {"content_type":"타입","config":{…}} 이고 content_types 의 규격을 따른다. 규격이 없는 타입은 만들 수 없다.
   block.update 의 columns 는 고칠 칸만 {"index":0, …} 으로 준다. 행 설정(row)은 admin_title, is_active 등만.
 - HTML: 정적 HTML 과 CSS 만(script·on* 속성·iframe·외부 폰트 금지). 클래스 기반 CSS, 모바일에서도 깨지지 않게. 한국어 문구.
+  content_types 의 html 에 있는 rules 의 태그·CSS 속성·@규칙만 쓴다. 그 밖의 것은 저장할 때 빠져 화면이 깨진다.
   CSS 는 서버가 이 블록 안으로 범위를 제한한다. 이미지가 없으면 그라데이션·도형으로 대신한다.
 - html_truncated 가 true 인 칸은 내용 일부만 보인다. 그 칸의 HTML 은 고치지 말고(이동·숨김·삭제·복제는 된다), 꼭 필요하면 새로 만든다.
 - has_include 가 true 인 행, locked 메뉴의 주소, system 메뉴 제거는 하지 않는다.
