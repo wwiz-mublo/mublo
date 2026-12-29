@@ -243,15 +243,18 @@ class BannerServiceTest extends TestCase
 
     // ─── updateOrder ───
 
-    public function testUpdateOrderCallsRepositoryForEachItem(): void
+    public function testUpdateOrderUpdatesOnlyBannersWhoseOrderChanged(): void
     {
-        $this->repositoryMock->expects($this->exactly(3))
+        $this->repositoryMock->method('findRow')
+            ->willReturnCallback(static fn (int $id): ?array => $id === 9 ? null : ['banner_id' => $id, 'sort_order' => 1]);
+        $this->repositoryMock->expects($this->exactly(2))
             ->method('updateSortOrder');
 
         $result = $this->service->updateOrder(10, [
             ['banner_id' => 1, 'sort_order' => 0],
-            ['banner_id' => 2, 'sort_order' => 1],
+            ['banner_id' => 2, 'sort_order' => 1], // 그대로 — 스킵
             ['banner_id' => 3, 'sort_order' => 2],
+            ['banner_id' => 9, 'sort_order' => 2], // 없는 배너 — 스킵
         ]);
 
         $this->assertTrue($result->isSuccess());
@@ -259,6 +262,7 @@ class BannerServiceTest extends TestCase
 
     public function testUpdateOrderSkipsItemsWithZeroId(): void
     {
+        $this->repositoryMock->method('findRow')->willReturn(['banner_id' => 5, 'sort_order' => 0]);
         $this->repositoryMock->expects($this->once())
             ->method('updateSortOrder');
 

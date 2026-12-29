@@ -2,27 +2,81 @@
 declare(strict_types=1);
 namespace Mublo\Plugin\Banner\Service;
 
+use Mublo\Contract\Site\SiteMutationContext;
+use Mublo\Contract\Site\SiteMutationFingerprint;
+use Mublo\Contract\Site\SiteMutationRecorderInterface;
+use Mublo\Contract\Site\SiteMutationScope;
 use Mublo\Core\Event\EventDispatcher;
 use Mublo\Core\Event\EventInterface;
 use Mublo\Core\Result\Result;
 use Mublo\Plugin\Banner\Event\BannerSaveEvent;
 use Mublo\Plugin\Banner\Event\BannerContentChangedEvent;
 use Mublo\Plugin\Banner\Repository\BannerRepository;
+use Mublo\Plugin\Banner\SiteEditor\BannerPreviewOverlay;
 
 /**
  * BannerService
  *
  * 배너 CRUD 비즈니스 로직
+ *
+ * 쓰기는 사이트 변경 기록에 banner:ID 로 남는다(관리자 화면과 사이트 편집이 같은 규칙).
+ * 사이트 편집 미리보기 중이면 블록 렌더링 조회(findByIds)는 BannerPreviewOverlay 의 값을 쓴다.
  */
 class BannerService
 {
+    public const RESOURCE = 'banner';
+
+    /** updateFields 가 고치는 열 — 이미지·extras 는 건드리지 않는다. */
+    public const BASIC_FIELDS = ['title', 'link_url', 'link_target', 'sort_order', 'is_active', 'start_date', 'end_date'];
+
     private BannerRepository $bannerRepository;
     private ?EventDispatcher $eventDispatcher;
 
-    public function __construct(BannerRepository $bannerRepository, ?EventDispatcher $eventDispatcher = null)
-    {
+    public function __construct(
+        BannerRepository $bannerRepository,
+        ?EventDispatcher $eventDispatcher = null,
+        private readonly ?SiteMutationRecorderInterface $mutationRecorder = null,
+        private readonly ?BannerPreviewOverlay $previewOverlay = null
+    ) {
         $this->bannerRepository = $bannerRepository;
         $this->eventDispatcher = $eventDispatcher;
+    }
+
+    /**
+     * 쓰기를 사이트 변경 기록과 함께 한다.
+     *
+     * 호출자가 문맥을 넘기면 거기에 담기만 하고(기록은 호출자 몫), 넘기지 않으면 지금 범위의 주체로
+     * 문맥을 만들어 같은 트랜잭션에서 기록한다. 기록기도 문맥도 없으면 예전처럼 쓰기만 한다.
+     *
+     * @param callable(?SiteMutationContext): Result $write
+     */
+    private function mutate(int $domainId, ?SiteMutationContext $context, callable $write): Result
+    {
+        if ($context === null && $this->mutationRecorder === null) {
+            return $write(null);
+        }
+        if ($context !== null && $context->domainId !== $domainId) {
+            throw new \InvalidArgumentException('Site mutation context domain does not match the banner domain.');
+        }
+        $owns = $context === null;
+        $context ??= SiteMutationScope::context($domainId);
+        return $this->bannerRepository->getDb()->transaction(function () use ($write, $context, $owns): Result {
+            $result = $write($context);
+            if ($owns && $result->isSuccess() && !$context->isEmpty()) {
+                $this->mutationRecorder?->record($context);
+            }
+            return $result;
+        });
+    }
+
+    private function record(?SiteMutationContext $context, int $domainId, int $bannerId): void
+    {
+        $row = $this->bannerRepository->findRow($bannerId, $domainId);
+        $context?->changed(
+            self::RESOURCE . ':' . $bannerId,
+            self::RESOURCE,
+            SiteMutationFingerprint::hash($row ?? ['deleted' => true, 'banner_id' => $bannerId])
+        );
     }
 
     /**
@@ -68,7 +122,12 @@ class BannerService
     /**
      * 배너 생성
      */
-    public function create(int $domainId, array $data): Result
+    public function create(int $domainId, array $data, ?SiteMutationContext $mutation = null): Result
+    {
+        return $this->mutate($domainId, $mutation, fn (?SiteMutationContext $context): Result => $this->doCreate($domainId, $data, $context));
+    }
+
+    private function doCreate(int $domainId, array $data, ?SiteMutationContext $context): Result
     {
         if (empty($data['title'] ?? '')) {
             return Result::failure('배너 제목을 입력해 주세요.');
@@ -107,6 +166,7 @@ class BannerService
             ]);
         }
 
+        $this->record($context, $domainId, (int) $bannerId);
         $this->dispatch(new BannerContentChangedEvent($domainId));
 
         return Result::success('배너가 등록되었습니다.', ['banner_id' => $bannerId]);
@@ -115,7 +175,12 @@ class BannerService
     /**
      * 배너 수정
      */
-    public function update(int $domainId, int $bannerId, array $data): Result
+    public function update(int $domainId, int $bannerId, array $data, ?SiteMutationContext $mutation = null): Result
+    {
+        return $this->mutate($domainId, $mutation, fn (?SiteMutationContext $context): Result => $this->doUpdate($domainId, $bannerId, $data, $context));
+    }
+
+    private function doUpdate(int $domainId, int $bannerId, array $data, ?SiteMutationContext $context): Result
     {
         $banner = $this->bannerRepository->findWithDomain($bannerId, $domainId);
 
@@ -152,6 +217,7 @@ class BannerService
             : null;
 
         $this->bannerRepository->updateWithDomain($bannerId, $domainId, $updateData);
+        $this->record($context, $domainId, $bannerId);
 
         $this->dispatch(new BannerContentChangedEvent($domainId));
 
@@ -159,9 +225,46 @@ class BannerService
     }
 
     /**
+     * 배너 기본 값만 고친다(사이트 편집·되돌리기) — 이미지와 패키지 extras 는 그대로 둔다.
+     *
+     * 관리자 폼 저장(update)은 저장 이벤트로 extras 를 다시 모으므로, 폼 값 없이 부르면 extras 가 지워진다.
+     * 그래서 폼 밖에서 고칠 때는 이 메서드를 쓴다.
+     *
+     * @param array<string, mixed> $fields BASIC_FIELDS 중 고칠 값
+     */
+    public function updateFields(int $domainId, int $bannerId, array $fields, ?SiteMutationContext $mutation = null): Result
+    {
+        return $this->mutate($domainId, $mutation, function (?SiteMutationContext $context) use ($domainId, $bannerId, $fields): Result {
+            if ($this->bannerRepository->findRow($bannerId, $domainId) === null) {
+                return Result::failure('배너를 찾을 수 없습니다.');
+            }
+            $unknown = array_diff(array_keys($fields), self::BASIC_FIELDS);
+            if ($unknown !== []) {
+                throw new \InvalidArgumentException('Banner fields cannot be updated here: ' . implode(', ', $unknown));
+            }
+            if (array_key_exists('title', $fields) && trim((string) $fields['title']) === '') {
+                return Result::failure('배너 제목을 입력해 주세요.');
+            }
+            if ($fields === []) {
+                return Result::success('배너가 수정되었습니다.');
+            }
+            $this->bannerRepository->updateWithDomain($bannerId, $domainId, $fields);
+            $this->record($context, $domainId, $bannerId);
+            $this->dispatch(new BannerContentChangedEvent($domainId));
+
+            return Result::success('배너가 수정되었습니다.');
+        });
+    }
+
+    /**
      * 배너 삭제
      */
-    public function delete(int $domainId, int $bannerId): Result
+    public function delete(int $domainId, int $bannerId, ?SiteMutationContext $mutation = null): Result
+    {
+        return $this->mutate($domainId, $mutation, fn (?SiteMutationContext $context): Result => $this->doDelete($domainId, $bannerId, $context));
+    }
+
+    private function doDelete(int $domainId, int $bannerId, ?SiteMutationContext $context): Result
     {
         $banner = $this->bannerRepository->findWithDomain($bannerId, $domainId);
 
@@ -170,6 +273,7 @@ class BannerService
         }
 
         $this->bannerRepository->deleteWithDomain($bannerId, $domainId);
+        $this->record($context, $domainId, $bannerId);
 
         $this->dispatch(new BannerContentChangedEvent($domainId));
 
@@ -181,20 +285,24 @@ class BannerService
      *
      * @param array $items [['banner_id' => int, 'sort_order' => int], ...]
      */
-    public function updateOrder(int $domainId, array $items): Result
+    public function updateOrder(int $domainId, array $items, ?SiteMutationContext $mutation = null): Result
     {
-        foreach ($items as $item) {
-            $bannerId = (int) ($item['banner_id'] ?? 0);
-            $order = (int) ($item['sort_order'] ?? 0);
+        return $this->mutate($domainId, $mutation, function (?SiteMutationContext $context) use ($domainId, $items): Result {
+            foreach ($items as $item) {
+                $bannerId = (int) ($item['banner_id'] ?? 0);
+                $order = (int) ($item['sort_order'] ?? 0);
+                $current = $bannerId > 0 ? $this->bannerRepository->findRow($bannerId, $domainId) : null;
 
-            if ($bannerId > 0) {
-                $this->bannerRepository->updateSortOrder($bannerId, $domainId, $order);
+                if ($current !== null && (int) $current['sort_order'] !== $order) {
+                    $this->bannerRepository->updateSortOrder($bannerId, $domainId, $order);
+                    $this->record($context, $domainId, $bannerId);
+                }
             }
-        }
 
-        $this->dispatch(new BannerContentChangedEvent($domainId));
+            $this->dispatch(new BannerContentChangedEvent($domainId));
 
-        return Result::success('정렬 순서가 변경되었습니다.');
+            return Result::success('정렬 순서가 변경되었습니다.');
+        });
     }
 
     /**
@@ -225,7 +333,7 @@ class BannerService
      */
     public function findByIds(int $domainId, array $bannerIds): array
     {
-        $rows = $this->bannerRepository->findByIds($domainId, $bannerIds);
+        $rows = $this->previewOverlay?->findByIds($domainId, $bannerIds) ?? $this->bannerRepository->findByIds($domainId, $bannerIds);
 
         return array_map(function ($row) {
             if (isset($row['extras']) && is_string($row['extras'])) {
