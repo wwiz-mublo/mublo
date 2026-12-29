@@ -4,6 +4,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Service\SiteEditor\Fixture;
 
 use Mublo\Contract\Block\HtmlBlockDraftInterface;
+use Mublo\Contract\Frame\FrameDraftInterface;
+use Mublo\Service\Frame\DomainFrameService;
+use Mublo\Service\SiteEditor\Frame\FrameOperationHandler;
+use Mublo\Service\SiteEditor\Frame\FrameResourceRestoreHandler;
 use Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Infrastructure\Database\Database;
@@ -36,12 +40,15 @@ final class SiteEditHarness
     public readonly SqliteSiteSettings $settings;
     public readonly SqliteMutationRecorder $recorder;
     public readonly SiteEditEngine $engine;
+    public readonly SqliteFrameStore $frameStore;
+    public readonly DomainFrameService $frames;
 
     public function __construct(
         ?ContractRegistry $registry = null,
         ?Database $db = null,
         ?BlockSkinService $skins = null,
-        ?SiteImagePublisherInterface $images = null
+        ?SiteImagePublisherInterface $images = null,
+        ?FrameDraftInterface $frameDrafts = null
     )
     {
         $this->db = $db ?? SiteEditSqlite::create();
@@ -51,6 +58,8 @@ final class SiteEditHarness
         $menuHandler = new MenuOperationHandler($this->menus, $this->menus, $this->menus);
         $this->settings = new SqliteSiteSettings($this->db);
         $this->recorder = new SqliteMutationRecorder($this->db);
+        $this->frameStore = new SqliteFrameStore($this->db);
+        $this->frames = SqliteFrameStore::service($this->db, $this->frameStore, $this->settings, $this->recorder);
         $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
             new BlockOperationHandler($this->blocks, new BlockColumnBuilder($skins ?? self::skins([]), self::passThroughHtml(), $registry, $images)),
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
@@ -60,7 +69,9 @@ final class SiteEditHarness
             new SiteConfigResourceRestoreHandler($this->settings),
             new PageOperationHandler($this->pages, $menuHandler),
             new PageResourceRestoreHandler($this->pages),
-            $registry
+            $registry,
+            new FrameOperationHandler($this->frames, $this->settings, $frameDrafts ?? SqliteFrameStore::passThroughDraft()),
+            new FrameResourceRestoreHandler($this->frames)
         ), $this->recorder);
     }
 

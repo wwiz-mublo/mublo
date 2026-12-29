@@ -90,20 +90,18 @@ class FrameAiService
             throw $e;
         }
 
-        $html = $this->htmlSanitizer->sanitize((string) $result['html']);
-
-        $scope = 'mublo-frame-' . $part;
-        $cssResult = $this->cssSanitizer->sanitizeWithReport((string) $result['css'], $scope);
-        $css = trim($cssResult['css']);
+        $final = $this->finalize($part, (string) $result['html'], (string) $result['css'], $allowedTokens, $mode);
+        $html = $final['html'];
+        $css = $final['css'];
+        $audit = $final['audit'];
 
         $this->usage->addOutput($domainId, mb_strlen($html . $css));
 
         // 프레임 계약 검증 (개선 계획 §7) — 미등록 토큰은 조용히 소거하지 않고
         // 오류로 보고하며, 계약 오류가 있는 결과는 에디터에 자동 반영하지 않는다.
         // 정화된 결과물은 이력에 보존해 운영자가 확인·수동 수정할 수 있게 한다.
-        $validation = $this->contractValidator->validate($part, $html, $allowedTokens, $mode);
-        if (!$validation->isValid()) {
-            $errorSummary = implode(' / ', $validation->errors);
+        if ($final['errors'] !== []) {
+            $errorSummary = implode(' / ', $final['errors']);
             $this->record($domainId, $recordMode, $runtime, $prompt, [
                 'status' => 'invalid',
                 'result_html' => $html,
@@ -119,8 +117,40 @@ class FrameAiService
         }
 
         $notes = (string) $result['notes'];
+        if ($final['warnings']) $notes = trim($notes . ' ' . implode(' ', $final['warnings']));
+
+        $this->record($domainId, $recordMode, $runtime, $prompt, [
+            'status' => 'success', 'result_html' => $html, 'result_css' => $css,
+            'notes' => $notes, 'member_id' => $input['member_id'] ?? null,
+        ]);
+
+        return ['html' => $html, 'css' => $css, 'notes' => $notes, 'audit' => $audit];
+    }
+
+    /**
+     * 헤더·푸터 결과를 정화·범위 CSS·계약 검증·반응형 검사로 마무리한다. 어떤 AI가 만들었든 같은 경로를 거친다.
+     *
+     * 계약 오류는 errors 로 돌려준다(호출자가 반영 여부를 정한다). 반응형 검사는 막지 않고 warnings 에 요약한다.
+     *
+     * @param array<array{name: string, kind: string, label: string}> $allowedTokens
+     * @return array{html: string, css: string, errors: list<string>, warnings: list<string>, audit: array{status: string, errors: list<array{code: string, message: string}>, warnings: list<array{code: string, message: string}>, checks: list<string>}}
+     */
+    public function finalize(string $part, string $html, string $css, array $allowedTokens, string $mode = 'create'): array
+    {
+        if (!in_array($part, ['header', 'footer'], true)) {
+            throw new \InvalidArgumentException('지원하지 않는 프레임 파트입니다.');
+        }
+        $rawCss = $css;
+        $html = $this->htmlSanitizer->sanitize($html);
+
+        $scope = 'mublo-frame-' . $part;
+        $cssResult = $this->cssSanitizer->sanitizeWithReport($css, $scope);
+        $css = trim($cssResult['css']);
+
+        $validation = $this->contractValidator->validate($part, $html, $allowedTokens, $mode === 'modify' ? 'modify' : 'create');
+
         $warnings = array_merge($cssResult['warnings'], $validation->warnings);
-        if ($html !== '' && $css === '' && trim((string) $result['css']) === '') {
+        if ($html !== '' && $css === '' && trim($rawCss) === '') {
             $warnings[] = 'AI가 CSS를 생성하지 않았습니다 — 스타일이 필요하면 다시 시도하거나 요청에 스타일 지시를 추가하세요.';
         }
 
@@ -133,14 +163,14 @@ class FrameAiService
                 count($audit['warnings'])
             );
         }
-        if ($warnings) $notes = trim($notes . ' ' . implode(' ', array_unique($warnings)));
 
-        $this->record($domainId, $recordMode, $runtime, $prompt, [
-            'status' => 'success', 'result_html' => $html, 'result_css' => $css,
-            'notes' => $notes, 'member_id' => $input['member_id'] ?? null,
-        ]);
-
-        return ['html' => $html, 'css' => $css, 'notes' => $notes, 'audit' => $audit];
+        return [
+            'html' => $html,
+            'css' => $css,
+            'errors' => array_values($validation->errors),
+            'warnings' => array_values(array_unique($warnings)),
+            'audit' => $audit,
+        ];
     }
 
     private function record(int $domainId, string $mode, array $runtime, string $prompt, array $data): void

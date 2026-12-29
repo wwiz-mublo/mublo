@@ -96,6 +96,56 @@ class DomainFrameOverrideRepository
     }
 
     /**
+     * 초안과 게시본을 같은 내용으로 한 번에 바꾸고 게시 상태로 둔다 (upsert)
+     *
+     * 사이트 편집 도구(frame.update)용 — 편집기에서 "저장 후 게시"한 것과 같은 행이 된다.
+     * 같은 내용으로 다시 써도 실패로 보지 않는다.
+     */
+    public function replacePublished(int $domainId, string $part, string $html, string $css, string $js, ?int $updatedBy): void
+    {
+        $this->db->execute(
+            "INSERT INTO domain_frame_overrides
+                (domain_id, part, status, html, css, js, draft_html, draft_css, draft_js, updated_by)
+             VALUES (?, ?, 'published', ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                status = 'published',
+                html = VALUES(html), css = VALUES(css), js = VALUES(js),
+                draft_html = VALUES(draft_html), draft_css = VALUES(draft_css), draft_js = VALUES(draft_js),
+                updated_by = VALUES(updated_by)",
+            [$domainId, $part, $html, $css, $js, $html, $css, $js, $updatedBy]
+        );
+    }
+
+    /**
+     * 행을 기록해 둔 내용 그대로 되돌린다 — 사이트 편집 되돌리기용. null 이면 행을 지운다(처음부터 없던 행).
+     *
+     * @param array{status:string,html:?string,css:?string,js:?string,draft_html:?string,draft_css:?string,draft_js:?string,seeded_from_skin:?string,updated_by:?int}|null $row
+     */
+    public function restoreRow(int $domainId, string $part, ?array $row): void
+    {
+        if ($row === null) {
+            $this->delete($domainId, $part);
+            return;
+        }
+        $this->db->execute(
+            'INSERT INTO domain_frame_overrides
+                (domain_id, part, status, html, css, js, draft_html, draft_css, draft_js, seeded_from_skin, updated_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                status = VALUES(status),
+                html = VALUES(html), css = VALUES(css), js = VALUES(js),
+                draft_html = VALUES(draft_html), draft_css = VALUES(draft_css), draft_js = VALUES(draft_js),
+                seeded_from_skin = VALUES(seeded_from_skin), updated_by = VALUES(updated_by)',
+            [
+                $domainId, $part, $row['status'],
+                $row['html'], $row['css'], $row['js'],
+                $row['draft_html'], $row['draft_css'], $row['draft_js'],
+                $row['seeded_from_skin'], $row['updated_by'],
+            ]
+        );
+    }
+
+    /**
      * 게시 해제 — "스킨으로 되돌리기" (비파괴)
      *
      * status만 draft로 내린다. 편집 내용(draft_*)과 이전 게시본(html 등)은

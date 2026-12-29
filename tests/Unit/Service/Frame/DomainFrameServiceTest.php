@@ -23,6 +23,7 @@ class DomainFrameServiceTest extends TestCase
         // 트랜잭션 목: 콜백을 그대로 실행 (예외는 전파 = 롤백 후 재던짐과 동일 관측)
         $db = $this->createMock(\Mublo\Infrastructure\Database\Database::class);
         $db->method('transaction')->willReturnCallback(fn (callable $cb) => $cb());
+        $db->method('afterCommit')->willReturnCallback(fn (callable $cb) => $cb());
 
         return new DomainFrameService(
             $overrides ?? $this->createMock(DomainFrameOverrideRepository::class),

@@ -23,10 +23,7 @@ use Mublo\Infrastructure\Storage\UploadedFile;
 use Mublo\Service\Migration\CoreMigrationService;
 use Mublo\Service\Menu\MenuService;
 use Mublo\Service\Frame\DomainFrameService;
-use Mublo\Core\Rendering\CoreFrameTemplateSources;
 use Mublo\Core\Rendering\ThemeSkinPolicy;
-use Mublo\Core\Event\EventDispatcher;
-use Mublo\Core\Event\Rendering\FrameTemplateSourceCollectEvent;
 
 /**
  * Admin BlockEditorController — 블록 에디터 (블록 에디터 설계 7)
@@ -856,19 +853,7 @@ class BlockEditorController
      */
     private function framePalette(int $domainId): array
     {
-        $palette = CoreFrameTemplateSources::palette();
-
-        /** @var FrameTemplateSourceCollectEvent $event */
-        $event = $this->container->get(EventDispatcher::class)
-            ->dispatch(new FrameTemplateSourceCollectEvent($domainId));
-        foreach ($event->getVariables() as $name => $def) {
-            $palette[] = ['name' => $name, 'kind' => 'variable', 'label' => $def['label'], 'source' => explode('.', $name)[0]];
-        }
-        foreach ($event->getSlots() as $name => $def) {
-            $palette[] = ['name' => $name, 'kind' => 'slot', 'label' => $def['label'], 'source' => explode('.', $name)[0]];
-        }
-
-        return $palette;
+        return $this->container->get(\Mublo\Service\Frame\FrameTemplatePalette::class)->forDomain($domainId);
     }
 
     private function frameService(): DomainFrameService

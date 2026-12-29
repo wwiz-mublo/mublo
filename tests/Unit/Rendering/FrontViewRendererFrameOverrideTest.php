@@ -117,6 +117,11 @@ class FrontViewRendererFrameOverrideTest extends TestCase
             {
                 $this->frameSkin = $skin;
             }
+
+            public function setFrameReadOverlay(\Mublo\Service\Frame\FrameReadOverlay $overlay): void
+            {
+                $this->frameReadOverlay = $overlay;
+            }
         };
 
         $r->setup(
@@ -330,5 +335,47 @@ class FrontViewRendererFrameOverrideTest extends TestCase
 
         $this->assertArrayHasKey('footer', $overrides);
         $this->assertArrayNotHasKey('header', $overrides);
+    }
+
+    public function testSiteEditPreviewOverlayReplacesPublishedAndFlagForRegisteredPartsOnly(): void
+    {
+        $repository = $this->createMock(DomainFrameOverrideRepository::class);
+        // header 는 overlay 가 맡으므로 운영 게시본을 읽지 않는다. footer 는 평소대로 읽는다.
+        $repository->expects($this->once())
+            ->method('findPublished')
+            ->with(1, 'footer')
+            ->willReturn(['html' => '<footer>live</footer>', 'css' => '', 'js' => '', 'seeded_from_skin' => null]);
+
+        $domain = $this->createMock(Domain::class);
+        $domain->method('getThemeConfig')->willReturn(['frame_edit' => ['parts' => ['footer']]]);
+        $context = $this->createMock(Context::class);
+        $context->method('getDomainInfo')->willReturn($domain);
+
+        $overlay = new \Mublo\Service\Frame\FrameReadOverlay();
+        $overlay->replace(1, 'header', ['html' => '<header>preview</header>', 'css' => '.x{}', 'js' => '']);
+        $r = $this->renderer([], null, null, $repository);
+        $r->setFrameReadOverlay($overlay);
+
+        $overrides = $r->callResolveFrameOverrides($context);
+        $this->assertSame('<header>preview</header>', $overrides['header']['html'], '게시 플래그가 없어도 미리보기 값으로 그린다');
+        $this->assertSame('<footer>live</footer>', $overrides['footer']['html']);
+    }
+
+    public function testSiteEditPreviewOverlayNullFallsBackToSkinEvenWhenPublished(): void
+    {
+        $repository = $this->createMock(DomainFrameOverrideRepository::class);
+        $repository->expects($this->never())->method('findPublished');
+
+        $domain = $this->createMock(Domain::class);
+        $domain->method('getThemeConfig')->willReturn(['frame_edit' => ['parts' => ['header']]]);
+        $context = $this->createMock(Context::class);
+        $context->method('getDomainInfo')->willReturn($domain);
+
+        $overlay = new \Mublo\Service\Frame\FrameReadOverlay();
+        $overlay->replace(1, 'header', null);
+        $r = $this->renderer([], null, null, $repository);
+        $r->setFrameReadOverlay($overlay);
+
+        $this->assertArrayNotHasKey('header', $r->callResolveFrameOverrides($context), 'frame.revert 미리보기는 파일 스킨');
     }
 }

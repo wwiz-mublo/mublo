@@ -64,15 +64,14 @@ class DomainFrameService implements DomainFrameEditorInterface
      * @param array<string, mixed>|null $before 바꾸기 전 게시본
      * @param array<string, mixed>|null $themeConfig 플래그를 바꿨으면 저장한 theme_config 전체
      */
-    private function recordMutation(int $domainId, string $part, ?array $before, ?array $themeConfig): void
+    private function recordMutation(int $domainId, string $part, ?array $before, ?array $themeConfig, ?SiteMutationContext $shared = null): void
     {
-        if ($this->mutationRecorder === null) {
+        if ($shared === null && $this->mutationRecorder === null) {
             return;
         }
-        $context = \Mublo\Contract\Site\SiteMutationScope::context($domainId);
+        $context = $shared ?? \Mublo\Contract\Site\SiteMutationScope::context($domainId);
         $after = $this->overrides->findPublished($domainId, $part);
-        $fingerprint = static fn(?array $row): string =>
-            SiteMutationFingerprint::hash($row ?? ['published' => false, 'part' => $part]);
+        $fingerprint = static fn(?array $row): string => self::fingerprint($part, $row);
         if ($fingerprint($before) !== $fingerprint($after)) {
             $context->changed('frame:' . $part, 'frame', $fingerprint($after));
         }
@@ -80,8 +79,9 @@ class DomainFrameService implements DomainFrameEditorInterface
             // DomainSettingsService와 같은 지문 규칙(저장한 theme_config 전체)
             $context->changed('config:theme', 'config', SiteMutationFingerprint::hash($themeConfig));
         }
-        if (!$context->isEmpty()) {
-            $this->mutationRecorder->record($context);
+        // 공유 문맥(사이트 편집 변경 묶음)이면 자원만 모으고, 기록은 최상위 호출자가 한 번 한다.
+        if ($shared === null && !$context->isEmpty()) {
+            $this->mutationRecorder?->record($context);
         }
     }
 
@@ -114,18 +114,8 @@ class DomainFrameService implements DomainFrameEditorInterface
     ): Result {
         $this->assertPart($part);
 
-        foreach ([
-            ['HTML', $html, self::MAX_HTML_CHARS],
-            ['CSS', $css, self::MAX_CSS_CHARS],
-            ['JS', $js, self::MAX_JS_CHARS],
-        ] as [$label, $value, $max]) {
-            if (mb_strlen($value) > $max) {
-                return Result::failure(sprintf(
-                    '%s가 허용 크기(%s자)를 초과했습니다. 큰 이미지는 파일로 업로드하고 경로만 참조하세요.',
-                    $label,
-                    number_format($max)
-                ));
-            }
+        if ($tooLarge = self::sizeError($html, $css, $js)) {
+            return Result::failure($tooLarge);
         }
 
         $this->overrides->saveDraft(
@@ -151,14 +141,13 @@ class DomainFrameService implements DomainFrameEditorInterface
         // 행 상태 전환과 렌더 플래그는 한 트랜잭션 — 하나만 성공한 불일치
         // 상태(행은 published인데 플래그는 꺼짐)를 만들지 않는다.
         // 캐시 무효화는 커밋이 확정된 뒤에만 수행한다.
-        $invalidate = null;
         try {
-            $published = $this->db->transaction(function () use ($domainId, $part, $updatedBy, &$invalidate): bool {
+            $published = $this->db->transaction(function () use ($domainId, $part, $updatedBy): bool {
                 $before = $this->overrides->findPublished($domainId, $part);
                 if (!$this->overrides->publish($domainId, $part, $updatedBy)) {
                     return false;
                 }
-                [$invalidate, $themeConfig] = $this->updateFlag($domainId, $part, true);
+                $themeConfig = $this->updateFlag($domainId, $part, true);
                 $this->recordMutation($domainId, $part, $before, $themeConfig);
                 return true;
             });
@@ -169,10 +158,6 @@ class DomainFrameService implements DomainFrameEditorInterface
 
         if (!$published) {
             return Result::failure('게시할 초안이 없습니다.');
-        }
-
-        if ($invalidate !== null) {
-            $invalidate();
         }
 
         return Result::success('게시되었습니다. 이제 파일 스킨 대신 이 내용이 렌더됩니다.');
@@ -186,17 +171,16 @@ class DomainFrameService implements DomainFrameEditorInterface
      * 물리 삭제는 하지 않는다 — "새로 시작"은 에디터에서 시드를 다시 불러
      * 저장하는 것으로 충분하다.
      */
-    public function revertToSkin(int $domainId, string $part): Result
+    public function revertToSkin(int $domainId, string $part, ?SiteMutationContext $mutation = null): Result
     {
         $this->assertPart($part);
 
-        $invalidate = null;
         try {
-            $this->db->transaction(function () use ($domainId, $part, &$invalidate): bool {
+            $this->db->transaction(function () use ($domainId, $part, $mutation): bool {
                 $before = $this->overrides->findPublished($domainId, $part);
                 $this->overrides->unpublish($domainId, $part);
-                [$invalidate, $themeConfig] = $this->updateFlag($domainId, $part, false);
-                $this->recordMutation($domainId, $part, $before, $themeConfig);
+                $themeConfig = $this->updateFlag($domainId, $part, false);
+                $this->recordMutation($domainId, $part, $before, $themeConfig, $mutation);
                 return true;
             });
         } catch (\Throwable $e) {
@@ -204,11 +188,98 @@ class DomainFrameService implements DomainFrameEditorInterface
             return Result::failure('되돌리기 처리에 실패했습니다. 변경 사항은 적용되지 않았습니다.');
         }
 
-        if ($invalidate !== null) {
-            $invalidate();
+        return Result::success('파일 스킨으로 되돌렸습니다. 편집 내용은 초안으로 보관되어 언제든 다시 게시할 수 있습니다.');
+    }
+
+    /**
+     * 새 HTML·CSS 로 바꾸고 바로 게시한다 — 사이트 편집 도구(frame.update)용
+     *
+     * 초안도 같은 내용이 된다(편집기에서 "저장 후 게시"한 것과 같다). 게시본의 JS 는 그대로 둔다
+     * (이 경로는 스크립트를 만들지 않는다). 게시되지 않은 상태였으면 JS 는 비운다.
+     * $mutation 을 주면 그 문맥에 자원만 모으고 기록은 호출자가 한다.
+     */
+    public function replacePublished(
+        int $domainId,
+        string $part,
+        string $html,
+        string $css,
+        ?int $updatedBy = null,
+        ?SiteMutationContext $mutation = null
+    ): Result {
+        $this->assertPart($part);
+        $html = self::stripAssetMarkers($html);
+        if ($tooLarge = self::sizeError($html, $css, '')) {
+            return Result::failure($tooLarge);
         }
 
-        return Result::success('파일 스킨으로 되돌렸습니다. 편집 내용은 초안으로 보관되어 언제든 다시 게시할 수 있습니다.');
+        try {
+            $this->db->transaction(function () use ($domainId, $part, $html, $css, $updatedBy, $mutation): void {
+                $before = $this->overrides->findPublished($domainId, $part);
+                $js = (string) ($before['js'] ?? '');
+                $this->overrides->replacePublished($domainId, $part, $html, $css, $js, $updatedBy);
+                $themeConfig = $this->updateFlag($domainId, $part, true);
+                $this->recordMutation($domainId, $part, $before, $themeConfig, $mutation);
+            });
+        } catch (\Throwable $e) {
+            error_log("[DomainFrameService] replace failed ({$domainId}/{$part}): " . $e->getMessage());
+            return Result::failure('게시 처리에 실패했습니다. 변경 사항은 적용되지 않았습니다.');
+        }
+
+        return Result::success('게시되었습니다.');
+    }
+
+    /**
+     * 행을 기록해 둔 상태로 되돌린다 — 사이트 편집 되돌리기용
+     *
+     * 게시 플래그도 행의 상태(published 여부)에 맞춘다. null 이면 행을 지우고 파일 스킨으로 돌아간다.
+     *
+     * @param array{status:string,html:?string,css:?string,js:?string,draft_html:?string,draft_css:?string,draft_js:?string,seeded_from_skin:?string,updated_by:?int}|null $row
+     */
+    public function restoreRow(int $domainId, string $part, ?array $row, ?SiteMutationContext $mutation = null): Result
+    {
+        $this->assertPart($part);
+
+        try {
+            $this->db->transaction(function () use ($domainId, $part, $row, $mutation): void {
+                $before = $this->overrides->findPublished($domainId, $part);
+                $this->overrides->restoreRow($domainId, $part, $row);
+                $themeConfig = $this->updateFlag($domainId, $part, ($row['status'] ?? null) === 'published');
+                $this->recordMutation($domainId, $part, $before, $themeConfig, $mutation);
+            });
+        } catch (\Throwable $e) {
+            error_log("[DomainFrameService] restore failed ({$domainId}/{$part}): " . $e->getMessage());
+            return Result::failure('헤더·푸터를 되돌리지 못했습니다.');
+        }
+
+        return Result::success('되돌렸습니다.');
+    }
+
+    /**
+     * 게시본 지문 — `frame:<part>` 변경 기록과 같은 규칙
+     *
+     * @param array<string, mixed>|null $published findPublished() 행 (게시되지 않았으면 null)
+     */
+    public static function fingerprint(string $part, ?array $published): string
+    {
+        return SiteMutationFingerprint::hash($published ?? ['published' => false, 'part' => $part]);
+    }
+
+    private static function sizeError(string $html, string $css, string $js): ?string
+    {
+        foreach ([
+            ['HTML', $html, self::MAX_HTML_CHARS],
+            ['CSS', $css, self::MAX_CSS_CHARS],
+            ['JS', $js, self::MAX_JS_CHARS],
+        ] as [$label, $value, $max]) {
+            if (mb_strlen($value) > $max) {
+                return sprintf(
+                    '%s가 허용 크기(%s자)를 초과했습니다. 큰 이미지는 파일로 업로드하고 경로만 참조하세요.',
+                    $label,
+                    number_format($max)
+                );
+            }
+        }
+        return null;
     }
 
     /**
@@ -272,13 +343,13 @@ class DomainFrameService implements DomainFrameEditorInterface
      * theme_config `frame_edit.parts` 플래그 갱신
      *
      * 확장 소유 버킷 보존 원칙에 따라 frame_edit 버킷만 갈아끼운다.
-     * 트랜잭션 안에서 호출된다 — 저장 실패는 예외로 승격해 전체를 롤백시키고,
-     * 캐시 무효화는 커밋 후에 해야 하므로 콜백으로 반환한다.
+     * 트랜잭션 안에서 호출된다 — 저장 실패는 예외로 승격해 전체를 롤백시킨다.
      *
-     * @return array{0:callable,1:array<string,mixed>|null} 커밋 후 호출할 도메인 캐시 무효화 콜백,
-     *         플래그가 바뀌었으면 저장한 theme_config 전체(아니면 null)
+     * 도메인 캐시는 바깥 트랜잭션까지 커밋된 뒤에만 지운다(사이트 편집 미리보기는 롤백되므로 운영 캐시를 지우지 않는다).
+     *
+     * @return array<string,mixed>|null 플래그가 바뀌었으면 저장한 theme_config 전체(아니면 null)
      */
-    private function updateFlag(int $domainId, string $part, bool $on): array
+    private function updateFlag(int $domainId, string $part, bool $on): ?array
     {
         $domain = $this->domainRepository->find($domainId);
         if (!$domain) {
@@ -303,8 +374,9 @@ class DomainFrameService implements DomainFrameEditorInterface
         }
 
         $domainName = $domain->getDomain();
+        $this->db->afterCommit(fn () => $this->domainResolver->invalidate($domainName));
 
-        return [fn () => $this->domainResolver->invalidate($domainName), $newParts !== $parts ? $themeConfig : null];
+        return $newParts !== $parts ? $themeConfig : null;
     }
 
     private function assertPart(string $part): void

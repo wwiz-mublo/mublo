@@ -391,6 +391,31 @@ class ServiceProvider
                 $c->get(\Mublo\Service\Domain\DomainSettingsService::class)
             )
         );
+        // 프레임 AI 는 프레임 정책 정화기(템플릿 토큰·#mubloPanelToggle 보존)를 써야 한다.
+        // 자동 주입에 맡기면 블록용 기본 정화기가 들어가 헤더 토글이 지워지고 계약 검증에서 항상 거절된다.
+        $container->singleton(
+            \Mublo\Service\AI\FrameAiService::class,
+            fn (DependencyContainer $c) => new \Mublo\Service\AI\FrameAiService(
+                $c->get(\Mublo\Service\AI\DomainAiConfigService::class),
+                $c->get(\Mublo\Repository\AI\AiUsageRepository::class),
+                $c->get(\Mublo\Service\AI\Provider\AiProviderFactory::class),
+                $c->get(\Mublo\Service\AI\ScopedCssSanitizer::class),
+                $c->get(\Mublo\Service\AI\FrameAiPromptBuilder::class),
+                $c->get(\Mublo\Service\AI\FrameTemplateContractValidator::class),
+                $c->get(\Mublo\Service\AI\ResponsiveCssAuditor::class),
+                $c->get(\Mublo\Repository\AI\AiGenerationRecordRepository::class),
+                \Mublo\Service\AI\FrameAiPolicy::sanitizer()
+            )
+        );
+        $container->singleton(
+            \Mublo\Contract\Frame\FrameDraftInterface::class,
+            fn (DependencyContainer $c) => $c->get(\Mublo\Service\AI\FrameDraftGateway::class)
+        );
+        // 사이트 편집 미리보기 동안 헤더·푸터 게시본을 변경안 값으로 읽는다(요청 메모리 안에서만).
+        $container->singleton(
+            \Mublo\Service\Frame\FrameReadOverlay::class,
+            fn () => new \Mublo\Service\Frame\FrameReadOverlay()
+        );
         $container->singleton(
             \Mublo\Contract\Block\BlockMutationPreviewInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Block\BlockMutationPreviewGateway::class)
@@ -467,7 +492,8 @@ class ServiceProvider
                 static fn (Context $context) => $c->get(ContextBuilder::class)->reapplyThemeOverlay($context),
                 $c->get(\Mublo\Service\Block\BlockPageReadOverlay::class),
                 $c->get(\Mublo\Contract\Block\BlockPageMutationInterface::class),
-                $c->get(BlockRenderService::class)
+                $c->get(BlockRenderService::class),
+                $c->get(\Mublo\Service\Frame\FrameReadOverlay::class)
             )
         );
         $container->singleton(
@@ -989,7 +1015,8 @@ class ServiceProvider
                 $c->get(CategoryProviderRegistry::class),
                 $c->get(MemberNotificationService::class),
                 $c->get(\Mublo\Repository\Frame\DomainFrameOverrideRepository::class),
-                $c->get(\Mublo\Core\Rendering\FrontViewRuntime::class)
+                $c->get(\Mublo\Core\Rendering\FrontViewRuntime::class),
+                $c->get(\Mublo\Service\Frame\FrameReadOverlay::class)
             )
         );
 

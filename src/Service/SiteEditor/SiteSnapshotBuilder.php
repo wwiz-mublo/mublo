@@ -22,6 +22,9 @@ use Mublo\Service\AI\HtmlBlockAiPolicy;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Page\PageOperationHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
+use Mublo\Service\Frame\DomainFrameService;
+use Mublo\Contract\Frame\FrameDraftInterface;
+use Mublo\Core\Rendering\ThemeSkinPolicy;
 
 /**
  * 변경안을 쓰기 위한 사이트 요약(snapshot) — 앱의 AI 가 이것만 보고 변경안을 만든다.
@@ -42,7 +45,10 @@ final class SiteSnapshotBuilder
         private readonly BlockColumnBuilder $columns,
         private readonly ContractRegistry $contracts,
         // 없으면 assets 는 빈 목록이다(site.images 로 고를 이미지가 없다).
-        private readonly ?AiAssetService $assets = null
+        private readonly ?AiAssetService $assets = null,
+        // 없으면 frames 를 싣지 않는다.
+        private readonly ?DomainFrameService $frames = null,
+        private readonly ?FrameDraftInterface $frameDrafts = null
     ) {
     }
 
@@ -65,6 +71,8 @@ final class SiteSnapshotBuilder
             ],
             // site.images 로 고를 수 있는 AI 자산 이미지(최근 50개). 픽셀은 싣지 않는다.
             'assets' => $this->assets?->listImages($domainId) ?? [],
+            // 헤더·푸터 현재 내용(frame.update 로 고칠 원문)과 쓸 수 있는 템플릿 토큰.
+            ...($this->frames !== null ? ['frames' => $this->frames($domainId)] : []),
             'blocks' => $this->blocks($domainId, $placements),
             'menus' => array_map([$this, 'menu'], $placements),
             'boards' => $this->boards($domainId),
@@ -74,6 +82,36 @@ final class SiteSnapshotBuilder
             // 칸 display 의 키별 값 범위 — 타입의 display 목록에 있는 키만 쓴다.
             'display_fields' => BlockDisplayOptions::describe(array_fill_keys(array_keys(BlockDisplayOptions::KEYS_BY_CAPABILITY), true)),
         ];
+    }
+
+    /**
+     * 헤더·푸터 — 게시본이 있으면 그 원문, 없으면 지금 프레임 스킨의 시드(편집 출발점). 스크립트 본문은 싣지 않는다.
+     *
+     * @return array<string, mixed>
+     */
+    private function frames(int $domainId): array
+    {
+        $skin = ThemeSkinPolicy::resolveExisting('frame', $this->settings->getThemeConfig($domainId)['frame'] ?? null);
+        $frames = [];
+        foreach (DomainFrameService::PARTS as $part) {
+            $row = $this->frames?->get($domainId, $part);
+            $published = ($row['status'] ?? null) === 'published' && trim((string) ($row['html'] ?? '')) !== '';
+            $html = $published ? (string) $row['html'] : DomainFrameService::loadSeed($skin, $part)['html'];
+            $css = $published ? (string) ($row['css'] ?? '') : '';
+            $draft = trim((string) ($row['draft_html'] ?? ''));
+            $frames[$part] = [
+                'source' => $published ? 'override' : 'skin',
+                'skin' => $skin,
+                'html' => $html,
+                'css' => $css,
+                'has_js' => $published && trim((string) ($row['js'] ?? '')) !== '',
+                'has_unpublished_draft' => $draft !== '' && (!$published
+                    || $row['draft_html'] !== $row['html'] || $row['draft_css'] !== $row['css'] || $row['draft_js'] !== $row['js']),
+                'chars' => mb_strlen($html) + mb_strlen($css),
+            ];
+        }
+        $frames['tokens'] = $this->frameDrafts?->tokens($domainId) ?? [];
+        return $frames;
     }
 
     /**

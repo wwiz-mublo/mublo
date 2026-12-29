@@ -84,6 +84,13 @@ final class SiteEditProtocol
             'summary' => '로고·파비콘·앱 아이콘·공유 이미지를 이미지 자료(assets 의 asset_id)로 바꾼다. 용도에 맞게 잘라 공개 사본을 만든다(파비콘 64px·앱 아이콘 192px 정사각, 공유 이미지 1200×630). null 은 비운다.',
         ],
         'theme.apply' => ['group' => 'site', 'target' => '{}', 'input' => '{frame?, index?, member?, auth?, mypage?, policy?, search?}', 'summary' => '프런트 스킨을 바꾼다. tool_options 의 스킨만.'],
+        'frame.update' => [
+            'group' => 'frame',
+            'target' => '{part: "header"|"footer"}',
+            'input' => '{html_draft: {request, html, css}}',
+            'summary' => '사이트 헤더·푸터를 새 HTML·CSS 로 통째 바꾸고 바로 게시한다. 현재 내용은 frames 에서 받아 고친다. frames.tokens 의 {{토큰}}만 쓰고, 헤더는 button#mubloPanelToggle 와 {{mobile_panel}}, 푸터는 {{theme_switch}} 가 꼭 있어야 한다. CSS 는 .mublo-frame-{part} 안으로 제한된다. 스크립트는 다루지 않는다(기존 스크립트는 그대로).',
+        ],
+        'frame.revert' => ['group' => 'frame', 'target' => '{part: "header"|"footer"}', 'input' => '{}', 'summary' => '헤더·푸터를 파일 스킨으로 되돌린다(편집 내용은 초안으로 남는다).'],
         'board_group.add' => ['group' => 'board', 'target' => '{}', 'input' => '{group_slug, group_name}', 'summary' => '게시판 그룹을 만든다.'],
         'board.add' => ['group' => 'board', 'target' => '{group: 그룹ID}', 'input' => '{board_slug, board_name, 설정?}', 'summary' => '게시판을 만든다. 첫 안내 글은 넣지 않는다.'],
         'board.update' => ['group' => 'board', 'target' => '{board: 게시판ID}', 'input' => '{board_name?, group_id?, *_level?, board_skin?, ...}', 'summary' => '게시판 설정을 고친다. 삭제는 없다.'],
