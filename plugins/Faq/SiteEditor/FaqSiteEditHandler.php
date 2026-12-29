@@ -7,9 +7,9 @@ use Mublo\Contract\SiteEditor\SiteEditContext;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
 use Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException;
 use Mublo\Contract\SiteEditor\SiteEditorOperationResult;
+use Mublo\Contract\SiteEditor\SiteEditorRichText;
 use Mublo\Contract\SiteEditor\SiteEditorToolCatalogInterface;
 use Mublo\Core\Result\Result;
-use Mublo\Helper\Security\HtmlSanitizer;
 use Mublo\Plugin\Faq\Repository\FaqRepository;
 use Mublo\Plugin\Faq\Service\FaqService;
 
@@ -24,8 +24,7 @@ use Mublo\Plugin\Faq\Service\FaqService;
  * | faq.update | {faq: 항목ID} | {question?, answer?, category_id?, sort_order?, is_active?} |
  *
  * - 저장은 관리자 화면과 같은 FaqService 로 한다. 분류 주소(slug)는 FaqService 가 정하고 바꾸지 않는다(블록이 가리킨다).
- * - 답변은 회원 글과 같은 정화를 거친다. 스크립트·이벤트 속성·iframe·외부 이미지는 빠지고 warnings 로 알린다.
- *   태그가 없는 글은 빈 줄을 문단으로, 줄바꿈을 <br> 로 바꾼다.
+ * - 답변은 SiteEditorRichText 로 정화한다(스크립트·iframe·외부 이미지 제거 후 warnings, 태그 없는 글은 문단으로).
  * - 삭제 도구는 없다. 끄기는 is_active: false. 만든 것은 묶음 되돌리기로만 지운다.
  */
 final class FaqSiteEditHandler implements SiteEditorOperationHandlerInterface, SiteEditorToolCatalogInterface
@@ -212,7 +211,7 @@ final class FaqSiteEditHandler implements SiteEditorOperationHandlerInterface, S
             $values[$field] = match ($field) {
                 'category_name' => $this->plain($field, $value, 100),
                 'question' => $this->plain($field, $value, 500),
-                'answer' => $this->answer($value, $warnings),
+                'answer' => SiteEditorRichText::clean($value, 'answer', self::MAX_ANSWER, $warnings),
                 'category_id' => self::isReference($value) ? $value : (int) $this->category($domainId, $value)['category_id'],
                 'sort_order' => is_int($value) && $value >= 0 && $value <= 9999 ? $value : throw $this->invalid('sort_order 는 0~9999 정수입니다.'),
                 default => is_bool($value) ? ($value ? 1 : 0) : throw $this->invalid("{$field} 는 true/false 입니다."),
@@ -229,68 +228,6 @@ final class FaqSiteEditHandler implements SiteEditorOperationHandlerInterface, S
             throw $this->invalid("{$field} 는 태그·줄바꿈 없는 1~{$max}자 글입니다.");
         }
         return $text;
-    }
-
-    /**
-     * 답변 — 회원 글과 같은 정화 + iframe·외부 이미지 제거. 태그 없는 글은 문단으로 바꾼다.
-     *
-     * @param list<string> $warnings
-     * @throws SiteEditorOperationRejectedException
-     */
-    private function answer(mixed $value, array &$warnings): string
-    {
-        if (!is_string($value) || trim($value) === '' || mb_strlen($value) > self::MAX_ANSWER) {
-            throw $this->invalid('answer 는 1~' . self::MAX_ANSWER . '자 글(태그 없는 글 또는 HTML)입니다.');
-        }
-        $value = trim(str_replace("\r\n", "\n", $value));
-        if (!str_contains($value, '<')) {
-            return self::paragraphs($value);
-        }
-        if (preg_match('/<\s*(script|style|iframe|object|embed)\b|\son[a-z]+\s*=|javascript:|<img\b[^>]*\bsrc\s*=\s*["\']?(?!\/)/i', $value) === 1) {
-            $warnings[] = '답변에서 스크립트·이벤트 속성·iframe·외부 이미지를 뺐습니다.';
-        }
-        $html = self::dropEmbeds(HtmlSanitizer::sanitizeEditorContent($value));
-        if (trim(strip_tags($html)) === '' && !str_contains($html, '<img')) {
-            throw $this->invalid('answer 를 정화하고 나니 남은 내용이 없습니다.');
-        }
-        // 글에 뺄 태그만 섞여 있었으면 정화 뒤에는 태그 없는 글이다 — 그 글처럼 문단으로.
-        return str_contains($html, '<') ? $html : self::paragraphs(html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-    }
-
-    /** 태그 없는 글 — 빈 줄은 문단, 줄바꿈은 <br>. */
-    private static function paragraphs(string $text): string
-    {
-        $paragraphs = preg_split('/\n\s*\n/', trim($text)) ?: [];
-        return implode('', array_map(
-            static fn (string $p): string => '<p>' . nl2br(htmlspecialchars(trim($p), ENT_QUOTES, 'UTF-8'), false) . '</p>',
-            array_filter($paragraphs, static fn (string $p): bool => trim($p) !== '')
-        ));
-    }
-
-    /** 정화 뒤에도 남는 iframe(빈 태그)과 이 사이트 밖 이미지를 지운다. */
-    private static function dropEmbeds(string $html): string
-    {
-        $doc = new \DOMDocument();
-        $previous = libxml_use_internal_errors(true);
-        $doc->loadHTML('<?xml encoding="UTF-8"><div id="faq-root">' . $html . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previous);
-        $xpath = new \DOMXPath($doc);
-        $drop = [];
-        foreach ($xpath->query('//iframe|//img') ?: [] as $node) {
-            if ($node instanceof \DOMElement && ($node->tagName === 'iframe' || !str_starts_with($node->getAttribute('src'), '/') || str_starts_with($node->getAttribute('src'), '//'))) {
-                $drop[] = $node;
-            }
-        }
-        foreach ($drop as $node) {
-            $node->parentNode?->removeChild($node);
-        }
-        $root = $doc->getElementById('faq-root');
-        $out = '';
-        foreach ($root?->childNodes ?? [] as $child) {
-            $out .= $doc->saveHTML($child);
-        }
-        return $out;
     }
 
     /**

@@ -13,6 +13,21 @@ class PopupRepository
     {
     }
 
+    public function getDb(): Database
+    {
+        return $this->db;
+    }
+
+    /** @return list<array<string, mixed>> 이 도메인의 팝업 전부(관리 순서) */
+    public function findAll(int $domainId): array
+    {
+        return $this->db->table($this->table)
+            ->where('domain_id', '=', $domainId)
+            ->orderBy('sort_order', 'ASC')
+            ->orderBy('popup_id', 'DESC')
+            ->get();
+    }
+
     public function findPaginated(int $domainId, int $page = 1, int $perPage = 20, string $search = ''): array
     {
         $offset = ($page - 1) * $perPage;
