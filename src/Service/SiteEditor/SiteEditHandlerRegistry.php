@@ -17,13 +17,15 @@ use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Page\PageOperationHandler;
 use Mublo\Service\SiteEditor\Page\PageResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Policy\PolicyOperationHandler;
+use Mublo\Service\SiteEditor\Policy\PolicyResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
 
 /**
  * 도구 handler 와 자원 복원 handler 를 찾는다.
  *
- * 코어 도구(block.*·page.*·menu.*·site.update·company.update·seo.update·theme.apply·frame.*)는 생성자로 받고, 패키지·플러그인 도구는 ContractRegistry 의
+ * 코어 도구(block.*·page.*·menu.*·site.update·company.update·seo.update·theme.apply·frame.*·policy.*)는 생성자로 받고, 패키지·플러그인 도구는 ContractRegistry 의
  * `register(SiteEditorOperationHandlerInterface::class, $key, $impl)` 로 받는다.
  * 같은 도구를 여러 handler 가 지원하면 priority() 가 큰 쪽이 맡고, 같으면 설치 구성 오류로 거절한다.
  */
@@ -45,7 +47,9 @@ final class SiteEditHandlerRegistry
         PageResourceRestoreHandler $pageRestoreHandler,
         private readonly ?ContractRegistry $registry = null,
         ?FrameOperationHandler $frameHandler = null,
-        ?FrameResourceRestoreHandler $frameRestoreHandler = null
+        ?FrameResourceRestoreHandler $frameRestoreHandler = null,
+        ?PolicyOperationHandler $policyHandler = null,
+        ?PolicyResourceRestoreHandler $policyRestoreHandler = null
     ) {
         $this->coreHandlers = [$blockHandler, $pageHandler, $menuHandler, $siteConfigHandler];
         $this->coreRestoreHandlers = [$blockRestoreHandler, $pageRestoreHandler, $menuRestoreHandler, $siteConfigRestoreHandler];
@@ -54,6 +58,12 @@ final class SiteEditHandlerRegistry
         }
         if ($frameRestoreHandler !== null) {
             $this->coreRestoreHandlers[] = $frameRestoreHandler;
+        }
+        if ($policyHandler !== null) {
+            $this->coreHandlers[] = $policyHandler;
+        }
+        if ($policyRestoreHandler !== null) {
+            $this->coreRestoreHandlers[] = $policyRestoreHandler;
         }
     }
 

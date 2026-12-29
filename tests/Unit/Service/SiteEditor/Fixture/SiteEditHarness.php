@@ -20,6 +20,8 @@ use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Page\PageOperationHandler;
 use Mublo\Service\SiteEditor\Page\PageResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Policy\PolicyOperationHandler;
+use Mublo\Service\SiteEditor\Policy\PolicyResourceRestoreHandler;
 use Mublo\Contract\SiteEditor\SiteImagePublisherInterface;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
@@ -42,6 +44,7 @@ final class SiteEditHarness
     public readonly SiteEditEngine $engine;
     public readonly SqliteFrameStore $frameStore;
     public readonly DomainFrameService $frames;
+    public readonly SqlitePolicyStore $policies;
 
     public function __construct(
         ?ContractRegistry $registry = null,
@@ -60,6 +63,7 @@ final class SiteEditHarness
         $this->recorder = new SqliteMutationRecorder($this->db);
         $this->frameStore = new SqliteFrameStore($this->db);
         $this->frames = SqliteFrameStore::service($this->db, $this->frameStore, $this->settings, $this->recorder);
+        $this->policies = new SqlitePolicyStore($this->db, $this->settings, $this->recorder);
         $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
             new BlockOperationHandler($this->blocks, new BlockColumnBuilder($skins ?? self::skins([]), self::passThroughHtml(), $registry, $images)),
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
@@ -71,7 +75,9 @@ final class SiteEditHarness
             new PageResourceRestoreHandler($this->pages),
             $registry,
             new FrameOperationHandler($this->frames, $this->settings, $frameDrafts ?? SqliteFrameStore::passThroughDraft()),
-            new FrameResourceRestoreHandler($this->frames)
+            new FrameResourceRestoreHandler($this->frames),
+            new PolicyOperationHandler($this->policies->service, $this->policies->repository, $this->policies->drafts),
+            new PolicyResourceRestoreHandler($this->policies->service)
         ), $this->recorder);
     }
 

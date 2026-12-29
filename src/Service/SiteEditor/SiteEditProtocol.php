@@ -91,6 +91,18 @@ final class SiteEditProtocol
             'summary' => '사이트 헤더·푸터를 새 HTML·CSS 로 통째 바꾸고 바로 게시한다. 현재 내용은 frames 에서 받아 고친다. frames.tokens 의 {{토큰}}만 쓰고, 헤더는 button#mubloPanelToggle 와 {{mobile_panel}}, 푸터는 {{theme_switch}} 가 꼭 있어야 한다. CSS 는 .mublo-frame-{part} 안으로 제한된다. 스크립트는 다루지 않는다(기존 스크립트는 그대로).',
         ],
         'frame.revert' => ['group' => 'frame', 'target' => '{part: "header"|"footer"}', 'input' => '{}', 'summary' => '헤더·푸터를 파일 스킨으로 되돌린다(편집 내용은 초안으로 남는다).'],
+        'policy.update' => [
+            'group' => 'policy',
+            'target' => '{policy: 정책ID}',
+            'input' => '{standard_draft?: true, content?: HTML, append?: HTML, title?, version?, is_active?}',
+            'summary' => '약관 본문을 고친다. 이용약관·개인정보처리방침은 standard_draft: true 로 서버의 표준 초안(회사 정보·사용 중인 기능으로 채움)을 쓰고, 업종 문구는 append 로 덧붙인다. version 을 주지 않으면 한 단계 올린다. 법률 자문이 아닌 초안이다.',
+        ],
+        'policy.add' => [
+            'group' => 'policy',
+            'target' => '{}',
+            'input' => '{type: "terms"|"privacy", standard_draft: true | content: HTML, append?, title?, version?, is_active?}',
+            'summary' => '이용약관·개인정보처리방침이 없는 사이트에 만든다(보관한 것도 없을 때만). 보통 standard_draft: true.',
+        ],
         'board_group.add' => ['group' => 'board', 'target' => '{}', 'input' => '{group_slug, group_name}', 'summary' => '게시판 그룹을 만든다.'],
         'board.add' => ['group' => 'board', 'target' => '{group: 그룹ID}', 'input' => '{board_slug, board_name, 설정?}', 'summary' => '게시판을 만든다. 첫 안내 글은 넣지 않는다.'],
         'board.update' => ['group' => 'board', 'target' => '{board: 게시판ID}', 'input' => '{board_name?, group_id?, *_level?, board_skin?, ...}', 'summary' => '게시판 설정을 고친다. 삭제는 없다.'],

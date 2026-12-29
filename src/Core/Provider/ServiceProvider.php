@@ -314,6 +314,15 @@ class ServiceProvider
                 )
             );
 
+            // 사이트 편집 미리보기 — 바꾼 약관을 약관 화면·가입 동의 화면에 보인다(policy.update·policy.add).
+            $registry->register(
+                \Mublo\Contract\SiteEditor\SiteEditorPreviewOverlayInterface::class,
+                'core_policy',
+                fn() => new \Mublo\Service\SiteEditor\Policy\PolicyPreviewOverlay(
+                    $c->get(\Mublo\Service\Member\PolicyReadOverlay::class)
+                )
+            );
+
             // 사이트 편집이 만든 공개 사본(/storage/D{n}/site/ai/)은 로고·블록·배너가 함께 쓸 수 있어
             // 블록 저장의 이미지 정리가 지우지 않는다(사본은 지우지 않는 정책).
             $registry->register(
@@ -410,6 +419,11 @@ class ServiceProvider
         $container->singleton(
             \Mublo\Contract\Frame\FrameDraftInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\AI\FrameDraftGateway::class)
+        );
+        // 사이트 편집 미리보기 동안 약관을 변경안 값으로 읽는다(요청 메모리 안에서만, 화면용 읽기만).
+        $container->singleton(
+            \Mublo\Service\Member\PolicyReadOverlay::class,
+            fn () => new \Mublo\Service\Member\PolicyReadOverlay()
         );
         // 사이트 편집 미리보기 동안 헤더·푸터 게시본을 변경안 값으로 읽는다(요청 메모리 안에서만).
         $container->singleton(
