@@ -656,6 +656,34 @@ body.bke-body {
 .bke-siteai__status { font-size: 12px; color: var(--bs-secondary-color); }
 .bke-siteai__status.is-error { color: var(--bs-danger-text-emphasis, #dc3545); }
 .bke-siteai__status.is-ok { color: var(--bs-success-text-emphasis, #198754); }
+.bke-siteai__images { margin-top: 8px; font-size: 12.5px; }
+.bke-siteai__images summary { cursor: pointer; font-weight: 600; }
+.bke-siteai__hint { font-weight: 400; font-size: 11.5px; color: var(--bs-secondary-color); }
+.bke-siteai__gallery {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    max-height: 200px; overflow-y: auto; margin: 8px 0;
+}
+.bke-siteai__thumb {
+    position: relative; padding: 0; aspect-ratio: 1; overflow: hidden; cursor: pointer;
+    border: 2px solid var(--bs-border-color); border-radius: 8px; background: var(--bs-tertiary-bg);
+}
+.bke-siteai__thumb img { width: 100%; height: 100%; object-fit: contain; }
+.bke-siteai__thumb.is-picked { border-color: var(--bke-accent); }
+.bke-siteai__thumb.is-picked::after {
+    content: "\2713"; position: absolute; top: 2px; right: 4px;
+    color: #fff; background: var(--bke-accent); border-radius: 50%; width: 16px; height: 16px; font-size: 11px; line-height: 16px;
+}
+.bke-siteai__upload { cursor: pointer; }
+.bke-siteai__picked { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.bke-siteai__picked:empty { display: none; }
+.bke-siteai__chip {
+    display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+    padding: 2px 4px 2px 2px; border-radius: 999px; font-size: 11.5px;
+    background: var(--bke-accent-soft); border: 1px solid rgba(79,110,247,.4);
+}
+.bke-siteai__chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+.bke-siteai__chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.bke-siteai__chip button { border: 0; background: none; padding: 0 2px; color: inherit; line-height: 1; }
 .bke-siteai__result {
     margin-top: 12px; padding: 10px 12px; border-radius: 10px;
     border: 1px solid rgba(79,110,247,.4); background: var(--bke-accent-soft); font-size: 12.5px;

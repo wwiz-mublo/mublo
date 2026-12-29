@@ -9,6 +9,7 @@ use Mublo\Contract\AI\AiResponse;
 use Mublo\Contract\Block\BlockPageQueryInterface;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Entity\Block\BlockPage;
+use Mublo\Service\AI\AiAssetService;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Planner\SiteEditPlanner;
 use Mublo\Service\SiteEditor\Planner\SiteEditPromptBuilder;
@@ -213,7 +214,45 @@ final class SiteEditPlannerTest extends TestCase
         self::assertCount(20, $data['assets'], '최근 20개까지');
         self::assertSame(['asset_id' => 1, 'title' => '사진1', 'width' => 100, 'height' => 50], $data['assets'][0]);
         self::assertSame('/storage/D7/site/logo.png', $data['site']['images']['logo_pc']);
-        self::assertStringContainsString('assets 에 있는 asset_id 로만', $prompt['system']);
+        self::assertStringContainsString('selected_assets·assets 에 있는 asset_id 로만', $prompt['system']);
+        self::assertSame([], $data['selected_assets']);
+
+        $snapshot['selected_assets'] = [$assets[1]];
+        $user = (new SiteEditPromptBuilder())->build($snapshot, '이걸로 로고 바꿔줘', 'screen:main')['user'];
+        $data = json_decode(substr($user, (int) strpos($user, '{')), true);
+        self::assertSame([2], array_column($data['selected_assets'], 'asset_id'));
+        self::assertNotContains(2, array_column($data['assets'], 'asset_id'), '고른 이미지는 목록에 두 번 싣지 않습니다');
+    }
+
+    public function testPickedImagesAreSentAsMetadataAndMustExist(): void
+    {
+        $image = static fn (int $id, string $title): array => [
+            'asset_id' => $id, 'title' => $title, 'name' => $title . '.png', 'mime_type' => 'image/png',
+            'width' => 512, 'height' => 512, 'size' => 1000, 'created_at' => null,
+        ];
+        $assets = $this->createMock(AiAssetService::class);
+        $assets->method('findImages')->willReturnCallback(static fn (int $domainId, array $ids): array => array_values(array_filter(
+            [$image(12, '새 로고'), $image(13, '아이콘')],
+            static fn (array $a): bool => $domainId === self::DOMAIN && in_array($a['asset_id'], $ids, true)
+        )));
+        $this->answers[] = $this->answer([]);
+
+        $this->planner($assets)->plan(self::DOMAIN, $this->operator, '이걸로 로고 바꿔줘', 'screen:main', [12]);
+
+        $user = $this->requests[0]->getUserPrompt();
+        $data = json_decode(substr($user, (int) strpos($user, '{')), true);
+        $this->assertSame([['asset_id' => 12, 'title' => '새 로고', 'width' => 512, 'height' => 512]], $data['selected_assets']);
+        $this->assertStringContainsString('selected_assets 는 운영자가 이번 요청에 고른 이미지다', $this->requests[0]->getSystemPrompt());
+
+        foreach ([[12, 99], [1, 2, 3, 4, 5, 6]] as $ids) {
+            try {
+                $this->planner($assets)->plan(self::DOMAIN, $this->operator, '로고', 'screen:main', $ids);
+                $this->fail('거절되어야 합니다.');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->assertCount(1, $this->requests, '고른 이미지가 맞지 않으면 AI 를 부르지 않습니다.');
     }
 
     public function testOnlyTheViewedPageCarriesItsSettings(): void
@@ -248,7 +287,7 @@ final class SiteEditPlannerTest extends TestCase
         return ['reply' => $reply, 'summary' => 'AI 편집', 'operations' => $operations];
     }
 
-    private function planner(): SiteEditPlanner
+    private function planner(?AiAssetService $assets = null): SiteEditPlanner
     {
         $gateway = new class ($this) implements AiGatewayInterface {
             public function __construct(private readonly SiteEditPlannerTest $test)
@@ -285,7 +324,7 @@ final class SiteEditPlannerTest extends TestCase
             new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]), SiteEditHarness::passThroughHtml()),
             new ContractRegistry()
         );
-        return new SiteEditPlanner($gateway, $snapshots, new SiteEditPromptBuilder(), $this->site->engine);
+        return new SiteEditPlanner($gateway, $snapshots, new SiteEditPromptBuilder(), $this->site->engine, $assets);
     }
 
     /** @internal 가짜 게이트웨이용 */
