@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Mublo\Service\SiteEditor\Planner;
 
+use Mublo\Core\Block\BlockDisplayOptions;
 use Mublo\Enum\Block\BlockPosition;
 use Mublo\Service\SiteEditor\SiteEditProtocol;
 
@@ -98,7 +99,7 @@ final class SiteEditPromptBuilder
 - 순서(place): {"before":행ID} | {"after":행ID} | {"index":0}. 없으면 끝. 메뉴도 같다(placement_id 기준).
 - 블록 칸(columns, 1~4개): HTML 칸은 {"content_type":"html","html_draft":{"request":"무엇을 만드는지","html":"…","css":"…"}}.
   그 밖의 타입은 {"content_type":"타입","skin":"스킨","items":["아이템 id"],"display":{…},"config":{…}} 이고 content_types 의 규격을 따른다.
-  skin 은 그 타입의 skins 에서, items 는 items.candidates 의 id 로(최소 items.min, 최대 items.max개), display 는 그 타입의 display 에 있는 키만(값 범위는 display_fields),
+  skin 은 그 타입의 skins 에서, items 는 items.candidates 의 id 로(최소 items.min, 최대 items.max개), display 는 그 타입의 display 에 적힌 묶음(count·style·aos)의 키만(키와 값 범위는 display_fields),
   config 는 규격에 config 가 있을 때만 쓴다. 규격에 없는 키는 거절된다. content_types 에 없는 타입은 만들 수 없다.
   모든 칸에 제목 줄 title {"show":true,"text":"제목","copytext":"부제","position":"left|center|right","more_url":"/경로","more_text":"더보기"} 을 줄 수 있다.
   items.mode 가 lookup(상품 등)인 타입은 candidates 에 있는 id 만 쓴다. 찾는 상품이 없으면 자동 진열 타입(product_auto)을 쓰거나 reply 에 직접 고르라고 적는다.
@@ -172,12 +173,58 @@ PROMPT;
             'menus' => $menus,
             'boards' => $boards,
             'tool_options' => array_filter((array) ($snapshot['tools'] ?? []), static fn (mixed $o): bool => $o !== []),
-            'content_types' => array_values(array_filter((array) ($snapshot['content_types'] ?? []), static fn (array $t): bool => ($t['editable'] ?? false) === true)),
-            'display_fields' => $snapshot['display_fields'] ?? [],
+            'content_types' => self::contentTypes((array) ($snapshot['content_types'] ?? [])),
+            'display_fields' => self::displayGroups((array) ($snapshot['display_fields'] ?? [])),
         ];
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         return "운영자가 보고 있는 화면: {$where['label']}\n\n## 운영자 요청\n{$request}\n\n## 사이트 스냅샷(JSON)\n{$json}";
+    }
+
+    /** 프롬프트에 싣는 목록형 아이템 후보 상한 — 나머지는 more 로만 알린다 */
+    private const PROMPT_CANDIDATES = 30;
+
+    /**
+     * 고칠 수 있는 칸 타입만, 프롬프트 길이를 줄인 모양으로.
+     * 표시 키 목록은 타입마다 되풀이되므로 묶음 이름(count·style·aos)으로 바꾼다.
+     *
+     * @param array<mixed> $types
+     * @return list<array<string, mixed>>
+     */
+    private static function contentTypes(array $types): array
+    {
+        $compact = [];
+        foreach ($types as $type) {
+            if (!is_array($type) || ($type['editable'] ?? false) !== true) {
+                continue;
+            }
+            if (is_array($type['display'] ?? null)) {
+                $type['display'] = array_values(array_keys(array_filter(
+                    BlockDisplayOptions::KEYS_BY_CAPABILITY,
+                    static fn (array $keys): bool => array_intersect($keys, $type['display']) !== []
+                )));
+            }
+            $candidates = $type['items']['candidates'] ?? null;
+            if (is_array($candidates) && count($candidates) > self::PROMPT_CANDIDATES) {
+                $type['items']['candidates'] = array_slice($candidates, 0, self::PROMPT_CANDIDATES);
+                $type['items']['more'] = true;
+            }
+            $compact[] = $type;
+        }
+        return $compact;
+    }
+
+    /**
+     * @param array<mixed> $fields 키 → 값 범위
+     * @return array<string, array<string, mixed>> 묶음 → (키 → 값 범위)
+     */
+    private static function displayGroups(array $fields): array
+    {
+        $groups = [];
+        foreach (BlockDisplayOptions::KEYS_BY_CAPABILITY as $group => $keys) {
+            $groups[$group] = array_intersect_key($fields, array_flip($keys));
+        }
+        return array_filter($groups);
     }
 
     /**
