@@ -45,7 +45,7 @@ final class MenuSiteEditTest extends TestCase
         $this->recorder = new SqliteMutationRecorder($this->db);
         $blocks = new SqliteBlockStore($this->db);
         $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
-            new BlockOperationHandler($blocks, new BlockColumnBuilder()),
+            new BlockOperationHandler($blocks, new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]))),
             new BlockResourceRestoreHandler($blocks, $blocks),
             new MenuOperationHandler($this->menus, $this->menus, $this->menus),
             new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),

@@ -59,7 +59,7 @@ final class SiteEditEngineTest extends TestCase
             }
         };
         $registry = new SiteEditHandlerRegistry(
-            new BlockOperationHandler($this->blocks, new BlockColumnBuilder($html)),
+            new BlockOperationHandler($this->blocks, new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]), $html)),
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
             new MenuOperationHandler($menus = new SqliteMenuStore($this->db), $menus, $menus),
             new MenuResourceRestoreHandler($menus, $menus, $menus),

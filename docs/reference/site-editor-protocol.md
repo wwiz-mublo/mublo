@@ -105,8 +105,26 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 - HTML 칸: `{"content_type": "html", "html_draft": {"request": "무엇을 만들었는지", "html": "...", "css": "..."}, "width": 50}`.
   서버가 스크립트·위험 속성을 걸러 저장한다. 거르고 남은 게 의도와 다르면 `CONTENT_REJECTED` 다.
   쓸 수 있는 태그·CSS 속성·@규칙은 `snapshot.content_types` 에서 `html` 의 `rules` 에 있다. 규칙 밖이라 버린 내용은 미리보기·적용 응답의 `warnings` 로 알린다.
-- 다른 콘텐츠 타입: `{"content_type": "<타입>", "config": {...}}`. 받는 키는 `snapshot.content_types` 의 규격을 따른다. 규격이 없는 타입은 넣을 수 없다.
-- `block.update` 는 `index` 로 고칠 칸을 고르고, 준 칸만 바뀐다.
+- 다른 콘텐츠 타입(게시판 최신글·메뉴 등):
+
+  ```json
+  {"content_type": "board", "skin": "basic", "items": ["notice"],
+   "title": {"show": true, "text": "공지사항", "more_url": "/board/notice"},
+   "display": {"pc_count": 5, "pc_style": "slide", "pc_cols": 4, "aos": "fade-up"},
+   "width": 50}
+  ```
+
+  | 키 | 쓸 수 있는 값 |
+  |---|---|
+  | `skin` | 그 타입의 `skins` 중 하나. 새 칸에서 빼면 `basic`(없으면 첫 스킨) |
+  | `items` | 그 타입의 `items.candidates` 의 `id`. 개수는 `items.min`~`items.max`. `items.more` 가 참이면 후보 밖의 id 도 쓸 수 있다 |
+  | `display` | 그 타입의 `display` 에 있는 키만. 값 범위는 `snapshot.display_fields` |
+  | `config` | 그 타입에 `config` 규격이 있을 때만, 그 규격의 키만 |
+  | `title` | 모든 칸(HTML 포함). `show`, `text`, `copytext`, `position`(left/center/right), `more_url`(`/` 로 시작하는 경로나 http(s) 주소), `more_text` |
+
+  규격(`snapshot.content_types` 에서 `editable: true`)이 없는 타입은 넣을 수 없다. 규격에 없는 키·값, 이 사이트에 없는 아이템·스킨은 `CONTENT_REJECTED` 로 거절하고, 메시지에 쓸 수 있는 값을 적는다.
+- `block.update` 는 `index` 로 고칠 칸을 고르고, 준 칸의 준 키만 바뀐다. 주지 않은 스킨·아이템·제목·설정은 그대로다.
+  `content_type` 을 바꾸면 이전 타입의 스킨·아이템·설정은 버리고 제목 줄은 둔다.
 
 ### 막혀 있는 것
 
@@ -128,9 +146,11 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `menus[]` | 메인 메뉴 트리 배치(`placement_id`, `menu_code`, `parent_code`, `depth`, `label`, `url`, `system`, `locked` …). 메뉴 도구의 `menu`·`parent` 에는 `placement_id` 를 쓴다 |
 | `boards` | `{groups[], boards[]}` — 그룹(`group_id`, `group_slug`, `group_name`)과 게시판(`board_id`, `board_slug`, `group_id`, `article_count`, `settings` …). Board 가 없으면 `null` |
 | `tools` | 도구 → 선택지(capabilities 와 같다) |
-| `content_types` | 블록 칸 타입과 `config` 규격 |
+| `content_types` | 블록 칸 타입. 고칠 수 있는 타입은 `{content_type, title, editable: true, skins?, items?: {mode, min, max, candidates[{id, label}], more?}, display?: [키], config?: {규격}, note?}` |
+| `display_fields` | `display` 키별 값 범위(정수 범위·선택지) |
 
-행: `row_id`, `revision`, `admin_title`, `is_active`, `sort_order`, `has_include`, `columns[{index, content_type, editable, html, css | config}]`.
+행: `row_id`, `revision`, `admin_title`, `is_active`, `sort_order`, `has_include`, `columns[]`.
+칸은 칸 명세와 같은 키로 보인다: `{index, content_type, editable, title?, html?, css?, skin?, items?[{id, label?}], display?, config?}`. `editable: false` 인 칸은 타입만 보인다.
 
 ## 미리보기
 

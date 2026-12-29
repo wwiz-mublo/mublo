@@ -209,7 +209,7 @@ final class SiteEditorControllerTest extends TestCase
             $this->site->blocks,
             $pages,
             $this->site->menus,
-            new BlockColumnBuilder(SiteEditHarness::passThroughHtml()),
+            new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]), SiteEditHarness::passThroughHtml()),
             $this->contracts
         );
         return new SiteEditorController($this->contracts, $this->site->engine, $snapshots, function (): int {

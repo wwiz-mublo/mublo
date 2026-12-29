@@ -11,6 +11,7 @@ use Mublo\Contract\Board\BoardGroupQueryInterface;
 use Mublo\Contract\Board\BoardManagementInterface;
 use Mublo\Contract\Menu\MenuPlacementDescriptor;
 use Mublo\Contract\Menu\MenuTreeManagementInterface;
+use Mublo\Core\Block\BlockDisplayOptions;
 use Mublo\Core\Block\BlockRegistry;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\Block\BlockRowService;
@@ -57,6 +58,8 @@ final class SiteSnapshotBuilder
             'boards' => $this->boards($domainId),
             'tools' => $this->engine->availableTools($domainId, $actor),
             'content_types' => $this->contentTypes($domainId),
+            // 칸 display 의 키별 값 범위 — 타입의 display 목록에 있는 키만 쓴다.
+            'display_fields' => BlockDisplayOptions::describe(array_fill_keys(array_keys(BlockDisplayOptions::KEYS_BY_CAPABILITY), true)),
         ];
     }
 
@@ -78,7 +81,7 @@ final class SiteSnapshotBuilder
                 }
                 $slots[] = [
                     'slot' => $menu === null ? ['position' => $position] : ['position' => $position, 'menu' => $menu],
-                    'rows' => array_map([$this, 'row'], $rows),
+                    'rows' => array_map(fn (BlockRowSnapshot $row): array => $this->row($domainId, $row), $rows),
                 ];
             }
         }
@@ -90,14 +93,14 @@ final class SiteSnapshotBuilder
                 'title' => $page->getPageTitle(),
                 'url' => $page->getUrl(),
                 'is_active' => $page->isActive(),
-                'rows' => array_map([$this, 'row'], $this->blocks->listPageRows($domainId, $page->getPageId())),
+                'rows' => array_map(fn (BlockRowSnapshot $row): array => $this->row($domainId, $row), $this->blocks->listPageRows($domainId, $page->getPageId())),
             ];
         }
         return ['positions' => BlockRowService::VALID_POSITIONS, 'slots' => $slots, 'pages' => $pages];
     }
 
     /** @return array<string, mixed> */
-    private function row(BlockRowSnapshot $row): array
+    private function row(int $domainId, BlockRowSnapshot $row): array
     {
         $columns = [];
         $hasInclude = false;
@@ -110,12 +113,8 @@ final class SiteSnapshotBuilder
             $hasInclude = $hasInclude || $include;
             $editable = !$include && ($type === 'html' || $this->columns->schemaFor($type) !== null);
             $entry = ['index' => $index, 'content_type' => $type, 'editable' => $editable];
-            $config = is_array($column['content_config'] ?? null) ? $column['content_config'] : [];
-            if ($type === 'html') {
-                $entry['html'] = (string) ($config['html'] ?? '');
-                $entry['css'] = (string) ($config['css'] ?? '');
-            } elseif ($editable) {
-                $entry['config'] = $config;
+            if ($editable) {
+                $entry += $this->columns->describeColumn($domainId, $column);
             }
             $columns[] = $entry;
         }
@@ -188,16 +187,13 @@ final class SiteSnapshotBuilder
     /** @return list<array<string, mixed>> */
     private function contentTypes(int $domainId): array
     {
-        $types = [['content_type' => 'html', 'editable' => true, 'note' => '정적 HTML·CSS 만(스크립트 불가). 칸 명세는 html_draft{request, html, css}.', 'rules' => HtmlBlockAiPolicy::rules()]];
+        $types = [['content_type' => 'html', 'editable' => true, 'note' => '정적 HTML·CSS 만(스크립트 불가). 칸 명세는 html_draft{request, html, css}, 제목 줄은 title.', 'rules' => HtmlBlockAiPolicy::rules()]];
         foreach (array_keys(BlockRegistry::getContentTypes()) as $type) {
             $type = (string) $type;
             if ($type === 'html') {
                 continue;
             }
-            $schema = $this->columns->schemaFor($type);
-            $types[] = $schema === null
-                ? ['content_type' => $type, 'editable' => false]
-                : ['content_type' => $type, 'editable' => true, 'schema' => $schema->describe($domainId, $type)];
+            $types[] = $this->columns->describeType($domainId, $type) ?? ['content_type' => $type, 'editable' => false];
         }
         return $types;
     }

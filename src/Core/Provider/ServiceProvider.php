@@ -290,6 +290,30 @@ class ServiceProvider
                 ]
             );
 
+            // 사이트 편집 — 코어 블록 콘텐츠 타입의 규격. 공통부(스킨·제목·표시)는 엔진이 맡고
+            // 여기서는 아이템만 정한다. 메뉴 블록은 1차 메뉴를 골라 거르고, 비우면 전체 메뉴다.
+            $registry->register(
+                \Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface::class,
+                'core_menu',
+                fn() => new \Mublo\Contract\SiteEditor\ListItemsContentSchema(
+                    [\Mublo\Enum\Block\BlockContentType::MENU->value],
+                    fn(int $domainId): array => array_map(
+                        static fn(array $m): array => ['id' => (string) $m['menu_code'], 'label' => (string) $m['label']],
+                        $c->get(\Mublo\Service\Menu\MenuService::class)->getItems($domainId, true)
+                    ),
+                    0,
+                    'items 를 비우면 메뉴 전체를 보여 준다.'
+                )
+            );
+            $registry->register(
+                \Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface::class,
+                'core_outlogin',
+                fn() => new \Mublo\Contract\SiteEditor\ListItemsContentSchema(
+                    [\Mublo\Enum\Block\BlockContentType::OUTLOGIN->value],
+                    null
+                )
+            );
+
             // 이메일 채널 역할 분담: 발송(전송로)은 코어 게이트웨이가 항상 담당하고,
             // 템플릿(내용물)은 EmailTemplateProviderInterface 공급자(예: EmailNotify)가 공급한다.
             // 과거에는 전용 플러그인이 게이트웨이까지 등록했으나, UI(채널 트리의 이메일

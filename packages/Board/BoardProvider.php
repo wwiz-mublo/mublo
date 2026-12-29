@@ -35,6 +35,8 @@ use Mublo\Packages\Board\Api\BoardGroupQueryGateway;
 use Mublo\Packages\Board\Api\BoardGroupManagementGateway;
 use Mublo\Packages\Board\SiteEditor\BoardSiteEditHandler;
 use Mublo\Packages\Board\SiteEditor\BoardSiteEditRestoreHandler;
+use Mublo\Contract\SiteEditor\ListItemsContentSchema;
+use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
 use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
 use Mublo\Enum\Block\BlockContentKind;
@@ -491,6 +493,31 @@ class BoardProvider implements ExtensionProviderInterface, InstallableExtensionI
                 $container->get(ContractRegistry::class)->resolve(BoardManagementInterface::class),
                 $container->get(ContractRegistry::class)->resolve(BoardGroupQueryInterface::class),
                 $container->get(ContractRegistry::class)->resolve(BoardGroupManagementInterface::class)
+            )
+        );
+
+        // 사이트 편집의 블록 칸 규격 — 게시판 최신글·댓글은 게시판, 그룹 최신글은 그룹을 고른다.
+        // 관리자 행 폼의 아이템 목록(BlockContentItemsSubscriber)과 같은 후보·같은 저장 형식이다.
+        $container->get(ContractRegistry::class)->register(
+            SiteEditorContentSchemaInterface::class,
+            'board',
+            fn(): ListItemsContentSchema => new ListItemsContentSchema(
+                ['board', 'boardcomment'],
+                fn(int $domainId): array => array_map(
+                    static fn($b): array => ['id' => $b->getBoardSlug(), 'label' => $b->getBoardName()],
+                    $container->get(BoardConfigRepository::class)->findActiveByDomain($domainId)
+                )
+            )
+        );
+        $container->get(ContractRegistry::class)->register(
+            SiteEditorContentSchemaInterface::class,
+            'board_group',
+            fn(): ListItemsContentSchema => new ListItemsContentSchema(
+                ['boardgroup'],
+                fn(int $domainId): array => array_map(
+                    static fn($g): array => ['id' => (string) $g->getGroupId(), 'label' => $g->getGroupName()],
+                    $container->get(BoardGroupRepository::class)->findActiveByDomain($domainId)
+                )
             )
         );
 
