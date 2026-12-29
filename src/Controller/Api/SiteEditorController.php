@@ -71,6 +71,17 @@ final class SiteEditorController
         return $this->run($request, $context, SiteEditProtocol::SCOPE_READ, fn (int $domainId): array => $this->snapshots->build($domainId, $this->actor()));
     }
 
+    /** GET /api/v1/site-editor/content-items?type=product&q=검색어&limit=20 */
+    public function contentItems(Request $request, Context $context): JsonResponse
+    {
+        return $this->run($request, $context, SiteEditProtocol::SCOPE_READ, fn (int $domainId): array => $this->snapshots->contentItems(
+            $domainId,
+            (string) $request->query('type', ''),
+            mb_substr(trim((string) $request->query('q', '')), 0, 100),
+            (int) $request->query('limit', 20)
+        ));
+    }
+
     /** GET /api/v1/site-editor/change-sets?limit=20 */
     public function history(Request $request, Context $context): JsonResponse
     {

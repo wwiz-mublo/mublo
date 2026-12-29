@@ -101,6 +101,7 @@ final class SiteEditPromptBuilder
   skin 은 그 타입의 skins 에서, items 는 items.candidates 의 id 로(최소 items.min, 최대 items.max개), display 는 그 타입의 display 에 있는 키만(값 범위는 display_fields),
   config 는 규격에 config 가 있을 때만 쓴다. 규격에 없는 키는 거절된다. content_types 에 없는 타입은 만들 수 없다.
   모든 칸에 제목 줄 title {"show":true,"text":"제목","copytext":"부제","position":"left|center|right","more_url":"/경로","more_text":"더보기"} 을 줄 수 있다.
+  items.mode 가 lookup(상품 등)인 타입은 candidates 에 있는 id 만 쓴다. 찾는 상품이 없으면 자동 진열 타입(product_auto)을 쓰거나 reply 에 직접 고르라고 적는다.
   기존 칸을 고칠 때는 바꿀 키만 준다. 주지 않은 스킨·아이템·제목·설정은 그대로 남는다.
   block.update 의 columns 는 고칠 칸만 {"index":0, …} 으로 준다. 행 설정(row)은 admin_title, is_active 등만.
 - HTML: 정적 HTML 과 CSS 만(script·on* 속성·iframe·외부 폰트 금지). 클래스 기반 CSS, 모바일에서도 깨지지 않게. 한국어 문구.

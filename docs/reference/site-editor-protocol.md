@@ -12,6 +12,7 @@
 ```
 GET  capabilities ─┐
 GET  snapshot      ├─ 읽기 (site_editor.read)
+GET  content-items ┘   (상품처럼 스냅샷에 다 싣지 못하는 아이템 검색)
                    │
 POST plans/validate ──→ change_set_id            (site_editor.plan)
 POST change-sets/{id}/preview ──→ preview_url    (site_editor.plan)
@@ -30,6 +31,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 |---|---|---|---|
 | GET | `capabilities` | read | 프로토콜 버전·내 권한 범위·쓸 수 있는 도구와 선택지 |
 | GET | `snapshot` | read | 사이트 현재 상태 전체(변경안 작성 재료) |
+| GET | `content-items?type=product&q=검색어&limit=20` | read | 블록 칸 아이템 검색(`items.mode` 가 `lookup` 이거나 `items.more` 가 참인 타입). `limit` 1~50, 응답 `{content_type, query, items[{id, label}]}`. 아이템을 고르지 않는 타입은 422 `OPERATION_INVALID` |
 | GET | `change-sets?limit=20` | read | 최근 묶음 목록(1~100) |
 | GET | `change-sets/{id}` | read | 묶음 하나 — operation·결과 포함 |
 | POST | `plans/validate` | plan | 본문 = 변경안. 묶음을 만든다 |
@@ -117,7 +119,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
   | 키 | 쓸 수 있는 값 |
   |---|---|
   | `skin` | 그 타입의 `skins` 중 하나. 새 칸에서 빼면 `basic`(없으면 첫 스킨) |
-  | `items` | 그 타입의 `items.candidates` 의 `id`. 개수는 `items.min`~`items.max`. `items.more` 가 참이면 후보 밖의 id 도 쓸 수 있다 |
+  | `items` | 그 타입의 `items.candidates` 의 `id`. 개수는 `items.min`~`items.max`. `items.mode` 가 `lookup`(상품 등)이거나 `items.more` 가 참이면 후보는 일부라, 그 밖의 아이템은 `content-items` 로 찾아 id 를 쓴다 |
   | `display` | 그 타입의 `display` 에 있는 키만. 값 범위는 `snapshot.display_fields` |
   | `config` | 그 타입에 `config` 규격이 있을 때만, 그 규격의 키만 |
   | `title` | 모든 칸(HTML 포함). `show`, `text`, `copytext`, `position`(left/center/right), `more_url`(`/` 로 시작하는 경로나 http(s) 주소), `more_text` |

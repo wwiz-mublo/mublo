@@ -36,6 +36,10 @@ final class BlockColumnBuilder
     private const MAX_ITEMS = 50;
     /** snapshot 에 싣는 아이템 후보 상한 — 프롬프트 길이 때문 */
     public const MAX_CANDIDATES = 100;
+    /** 검색해서 고르는(lookup) 타입은 snapshot 에 이만큼만 싣고 나머지는 검색 API 로 찾는다 */
+    public const LOOKUP_CANDIDATES = 20;
+    /** 아이템 검색 API 한 번의 상한 */
+    public const MAX_SEARCH = 50;
 
     /** 제목에서 AI 가 고칠 수 있는 키. 색·글자 크기·제목 이미지는 디자인을 깨기 쉬워 뺀다. */
     private const TITLE_TEXT_LIMITS = ['text' => 100, 'copytext' => 100, 'more_text' => 30];
@@ -429,9 +433,10 @@ final class BlockColumnBuilder
             $items = array_replace(['mode' => 'none'], is_array($own['items'] ?? null) ? $own['items'] : []);
             $items['max'] = $this->maxItems($type);
             if ($items['mode'] !== 'none') {
-                $candidates = $schema->itemCandidates($domainId, $type, null, self::MAX_CANDIDATES + 1);
-                $items['candidates'] = array_slice($candidates, 0, self::MAX_CANDIDATES);
-                if (count($candidates) > self::MAX_CANDIDATES || $items['mode'] === 'lookup') {
+                $limit = $items['mode'] === 'lookup' ? self::LOOKUP_CANDIDATES : self::MAX_CANDIDATES;
+                $candidates = $schema->itemCandidates($domainId, $type, null, $limit + 1);
+                $items['candidates'] = array_slice($candidates, 0, $limit);
+                if (count($candidates) > $limit) {
                     $items['more'] = true; // 후보 밖의 id 도 쓸 수 있다(데스크톱 앱은 검색 API 로 찾는다)
                 }
             }
@@ -449,6 +454,22 @@ final class BlockColumnBuilder
             $entry['note'] = $own['note'];
         }
         return $entry;
+    }
+
+    /**
+     * 아이템 검색 — snapshot 후보 밖의 아이템(상품 등)을 찾는다.
+     *
+     * @return list<array{id: string, label: string}>
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException 아이템을 고르지 않거나 규격이 없는 타입
+     */
+    public function searchItems(int $domainId, string $type, ?string $query, int $limit): array
+    {
+        $schema = $type === 'html' ? null : $this->schemaFor($type);
+        if ($schema === null || !($this->capabilities($type)['items'] ?? false)
+            || ($schema->describe($domainId, $type)['items']['mode'] ?? 'none') === 'none') {
+            throw $this->invalid("콘텐츠 타입 {$type} 은 사이트 편집에서 아이템을 고르지 않습니다.");
+        }
+        return array_slice($schema->itemCandidates($domainId, $type, $query, max(1, min($limit, self::MAX_SEARCH))), 0, self::MAX_SEARCH);
     }
 
     /**
@@ -506,7 +527,9 @@ final class BlockColumnBuilder
             if ($id === '') {
                 continue;
             }
-            $items[] = isset($labels[$id]) ? ['id' => $id, 'label' => (string) $labels[$id]] : ['id' => $id];
+            // 검색형 타입은 저장할 때 이름을 함께 담는다(관리자 화면과 같은 모양).
+            $label = $labels[$id] ?? (is_array($item) && is_string($item['label'] ?? null) ? $item['label'] : null);
+            $items[] = $label !== null ? ['id' => $id, 'label' => (string) $label] : ['id' => $id];
         }
         return $items;
     }

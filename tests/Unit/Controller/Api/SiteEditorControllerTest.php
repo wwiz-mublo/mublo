@@ -18,6 +18,10 @@ use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Preview\SitePreviewSubscriber;
 use Mublo\Service\SiteEditor\SiteEditProtocol;
 use Mublo\Service\SiteEditor\SiteSnapshotBuilder;
+use Mublo\Contract\SiteEditor\ListItemsContentSchema;
+use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
+use Mublo\Core\Block\BlockRegistry;
+use Mublo\Enum\Block\BlockContentKind;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
 
@@ -149,6 +153,42 @@ final class SiteEditorControllerTest extends TestCase
         self::assertSame('TOOL_NOT_SUPPORTED', self::data($unknown)['error_code']);
     }
 
+    public function testSearchesItemsOfALookupContentType(): void
+    {
+        BlockRegistry::registerContentType('api_lookup_test', BlockContentKind::PACKAGE->value, '검색형', 'Mublo\\Core\\Block\\Renderer\\MenuRenderer', null, [
+            'capabilities' => BlockRegistry::capabilities(skin: false, items: true, count: false, style: false, aos: false, customConfig: false),
+        ]);
+        $this->contracts->register(SiteEditorContentSchemaInterface::class, 'lookup', fn () => new ListItemsContentSchema(
+            ['api_lookup_test'],
+            static fn (int $domainId): array => $domainId === self::DOMAIN
+                ? [['id' => '1', 'label' => '여름 티셔츠'], ['id' => '2', 'label' => '겨울 코트'], ['id' => '3', 'label' => '여름 모자']]
+                : []
+        ));
+        $this->authenticate(self::DOMAIN, [SiteEditProtocol::SCOPE_READ]);
+        try {
+            $found = self::data($this->controller()->contentItems(...$this->query(['type' => 'api_lookup_test', 'q' => '여름', 'limit' => '1'])));
+            self::assertSame(['content_type' => 'api_lookup_test', 'query' => '여름', 'items' => [['id' => '1', 'label' => '여름 티셔츠']]], $found);
+
+            $html = $this->controller()->contentItems(...$this->query(['type' => 'html']));
+            self::assertSame(422, $html->getStatusCode());
+            self::assertSame('OPERATION_INVALID', self::data($html)['error_code']);
+        } finally {
+            BlockRegistry::unregisterContentType('api_lookup_test');
+        }
+    }
+
+    /**
+     * @param array<string,string> $query
+     * @return array{0:Request,1:Context}
+     */
+    private function query(array $query): array
+    {
+        $request = new Request('GET', '/api/v1/site-editor/content-items', $query);
+        $context = new Context($request);
+        $context->setDomainInfo(Domain::fromArray(['domain_id' => self::DOMAIN, 'domain' => 'example.test']));
+        return [$request, $context];
+    }
+
     /** @return array<string,mixed> */
     private static function data(JsonResponse $response): array
     {
@@ -209,7 +249,7 @@ final class SiteEditorControllerTest extends TestCase
             $this->site->blocks,
             $pages,
             $this->site->menus,
-            new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]), SiteEditHarness::passThroughHtml()),
+            new BlockColumnBuilder(SiteEditHarness::skins([]), SiteEditHarness::passThroughHtml(), $this->contracts),
             $this->contracts
         );
         return new SiteEditorController($this->contracts, $this->site->engine, $snapshots, function (): int {

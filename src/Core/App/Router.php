@@ -1110,6 +1110,7 @@ class Router
         foreach ([
             ['GET', '/api/v1/site-editor/capabilities', 'capabilities'],
             ['GET', '/api/v1/site-editor/snapshot', 'snapshot'],
+            ['GET', '/api/v1/site-editor/content-items', 'contentItems'],
             ['GET', '/api/v1/site-editor/change-sets', 'history'],
             ['POST', '/api/v1/site-editor/plans/validate', 'validate'],
             ['GET', $changeSet, 'changeSet'],
