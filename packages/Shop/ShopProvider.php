@@ -24,6 +24,8 @@ use Mublo\Core\Event\EventDispatcher;
 use Mublo\Core\Http\Request;
 use Mublo\Contract\Payment\PaymentConsumerInterface;
 use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
+use Mublo\Packages\Shop\SiteEditor\ShopBlockContentSchema;
 use Mublo\Core\Registry\CategoryProviderRegistry;
 use Mublo\Core\Rendering\AssetManager;
 use Mublo\Enum\Block\BlockContentKind;
@@ -953,6 +955,14 @@ class ShopProvider implements ExtensionProviderInterface, InstallableExtensionIn
             fn() => new ShopSitemapProvider(
                 $container->get(Database::class)
             )
+        );
+
+        // 사이트 편집의 블록 칸 규격 — 상품 선택·자동 진열·구매후기.
+        // Closure = 지연 생성. 사이트 편집 요청이 아니면 만들어지지 않는다.
+        $container->get(ContractRegistry::class)->register(
+            SiteEditorContentSchemaInterface::class,
+            'shop',
+            fn(): ShopBlockContentSchema => new ShopBlockContentSchema($container->get(ProductService::class))
         );
 
         // 가격비교 채널 등록 (기본 제공)

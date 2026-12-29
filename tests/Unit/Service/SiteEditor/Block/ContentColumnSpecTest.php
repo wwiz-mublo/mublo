@@ -252,6 +252,47 @@ final class ContentColumnSpecTest extends TestCase
         self::assertNotSame('', $added);
     }
 
+    public function testLookupTypeShowsOnlyAFewCandidatesAndKeepsStoredNames(): void
+    {
+        $registry = new ContractRegistry();
+        $registry->register(SiteEditorContentSchemaInterface::class, 'lookup', fn () => new class implements SiteEditorContentSchemaInterface {
+            public function supports(string $contentType): bool
+            {
+                return $contentType === 'spec_test_list';
+            }
+
+            public function describe(int $domainId, string $contentType): array
+            {
+                return ['items' => ['mode' => 'lookup', 'min' => 1]];
+            }
+
+            public function normalizeConfig(int $domainId, string $contentType, ?array $current, array $patch): array
+            {
+                return $current ?? [];
+            }
+
+            public function itemCandidates(int $domainId, string $contentType, ?string $query, int $limit): array
+            {
+                return array_slice(array_map(static fn (int $i): array => ['id' => (string) $i, 'label' => "상품{$i}"], range(1, 30)), 0, $limit);
+            }
+
+            public function normalizeItems(int $domainId, string $contentType, array $ids): array
+            {
+                return array_map(static fn (string $id): array => ['id' => $id, 'label' => "상품{$id}", 'price' => '0원'], $ids);
+            }
+        });
+        $builder = new BlockColumnBuilder(SiteEditHarness::skins(['basic']), SiteEditHarness::passThroughHtml(), $registry);
+
+        $items = $builder->describeType(7, self::LIST_TYPE)['items'];
+        self::assertCount(BlockColumnBuilder::LOOKUP_CANDIDATES, $items['candidates']);
+        self::assertTrue($items['more']);
+        self::assertCount(1, $builder->searchItems(7, self::LIST_TYPE, '상품', 1));
+
+        $column = $builder->build(7, 's', ['content_type' => self::LIST_TYPE, 'items' => ['25']], 0);
+        self::assertSame([['id' => '25', 'label' => '상품25', 'price' => '0원']], $column['content_items']);
+        self::assertSame([['id' => '25', 'label' => '상품25']], $builder->describeColumn(7, $column)['items']);
+    }
+
     public function testUnregisteredTypeCannotBeCreated(): void
     {
         SiteEditHarness::assertRejected(SiteEditErrorCode::CONTENT_REJECTED, fn () => $this->builder->assertSpec(7, ['content_type' => self::UNREGISTERED], false));

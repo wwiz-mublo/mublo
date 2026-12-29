@@ -1218,6 +1218,52 @@ class ProductService
     }
 
     /**
+     * 상품 선택 블록에 저장할 아이템 — getListForBlock() 의 아이템과 같은 모양.
+     *
+     * 이 도메인의 활성 상품만 돌려주며, 준 순서를 지킨다. 없는 id 는 빠진다.
+     *
+     * @param list<int> $goodsIds
+     * @return list<array{id: string, label: string, main_image_url: string, price: string}>
+     */
+    public function getBlockItemsByIds(int $domainId, array $goodsIds): array
+    {
+        $byId = [];
+        foreach ($this->productRepository->findByIdsForDomain($domainId, $goodsIds) as $product) {
+            $row = $product instanceof \Mublo\Packages\Shop\Entity\Product ? $product->toArray() : (array) $product;
+            $byId[(int) ($row['goods_id'] ?? 0)] = $row;
+        }
+        $images = $this->productRepository->getMainImages(array_keys($byId));
+
+        $items = [];
+        foreach ($goodsIds as $goodsId) {
+            $row = $byId[$goodsId] ?? null;
+            if ($row === null) {
+                continue;
+            }
+            $items[] = [
+                'id' => (string) $goodsId,
+                'label' => (string) ($row['goods_name'] ?? ''),
+                'main_image_url' => (string) ($images[$goodsId]['image_url'] ?? ''),
+                'price' => number_format((int) ($row['display_price'] ?? 0)) . '원',
+            ];
+        }
+        return $items;
+    }
+
+    /**
+     * 블록 설정에서 고를 수 있는 카테고리 — 코드와 이름.
+     *
+     * @return list<array{code: string, name: string}>
+     */
+    public function getCategoryChoicesForBlock(int $domainId): array
+    {
+        return array_values(array_map(
+            static fn (array $node): array => ['code' => $node['code'], 'name' => $node['name']],
+            array_filter($this->getCategoryTreeForBlock($domainId), static fn (array $node): bool => $node['code'] !== '')
+        ));
+    }
+
+    /**
      * 블록 에디터용 카테고리 트리
      *
      * 단계별 연동 셀렉트를 위해 path_code, parent_code 포함

@@ -184,6 +184,16 @@ final class SiteSnapshotBuilder
         ];
     }
 
+    /**
+     * 블록 칸 아이템 검색(상품처럼 snapshot 에 다 싣지 못하는 것).
+     *
+     * @return array{content_type: string, query: string, items: list<array{id: string, label: string}>}
+     */
+    public function contentItems(int $domainId, string $type, string $query, int $limit): array
+    {
+        return ['content_type' => $type, 'query' => $query, 'items' => $this->columns->searchItems($domainId, $type, $query, $limit)];
+    }
+
     /** @return list<array<string, mixed>> */
     private function contentTypes(int $domainId): array
     {
