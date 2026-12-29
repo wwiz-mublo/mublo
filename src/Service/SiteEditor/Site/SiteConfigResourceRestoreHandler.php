@@ -30,6 +30,7 @@ final class SiteConfigResourceRestoreHandler implements SiteEditorResourceRestor
         $fields = match ($snapshot['bucket'] ?? null) {
             'site' => SiteConfigOperationHandler::SITE_FIELDS,
             'company' => SiteConfigOperationHandler::COMPANY_FIELDS,
+            'seo' => SiteConfigOperationHandler::SEO_FIELDS,
             'theme' => SiteConfigOperationHandler::THEME_FIELDS,
             default => null,
         };
@@ -53,6 +54,7 @@ final class SiteConfigResourceRestoreHandler implements SiteEditorResourceRestor
         $result = match ($snapshot['bucket']) {
             'site' => $this->settings->updateSiteConfig($context->domainId, $values, $mutation),
             'company' => $this->settings->updateCompanyConfig($context->domainId, $values, $mutation),
+            'seo' => $this->settings->updateSeoConfig($context->domainId, $values, $mutation),
             default => $this->settings->updateThemeConfig($context->domainId, $values, $mutation),
         };
         if ($result->isFailure()) {

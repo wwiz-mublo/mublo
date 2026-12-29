@@ -100,8 +100,9 @@ final class SitePreviewOverlayLoader
     {
         $site = $resources['config:site']['after']['values'] ?? null;
         $company = $resources['config:company']['after']['values'] ?? null;
+        $seo = $resources['config:seo']['after']['values'] ?? null;
         $theme = $resources['config:theme']['after']['values'] ?? null;
-        if (!is_array($site) && !is_array($company) && !is_array($theme)) {
+        if (!is_array($site) && !is_array($company) && !is_array($seo) && !is_array($theme)) {
             return [];
         }
         $domain = $context->getDomainInfo();
@@ -112,7 +113,7 @@ final class SitePreviewOverlayLoader
             $domainId,
             is_array($site) ? array_replace($domain->getSiteConfig(), $site) : $domain->getSiteConfig(),
             is_array($company) ? array_replace($domain->getCompanyConfig(), $company) : $domain->getCompanyConfig(),
-            $domain->getSeoConfig(),
+            is_array($seo) ? array_replace($domain->getSeoConfig(), $seo) : $domain->getSeoConfig(),
             is_array($theme) ? array_replace($domain->getThemeConfig(), $theme) : $domain->getThemeConfig()
         )));
         if ($errors === []) {

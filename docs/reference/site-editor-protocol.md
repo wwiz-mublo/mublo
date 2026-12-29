@@ -91,6 +91,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `menu.remove` | `{menu: 배치ID}` | `{}` — 트리에서만 빠지고 메뉴 항목은 남는다 |
 | `site.update` | `{}` | `{site_title?, site_subtitle?, primary_color?, layout_type?, layout_left_width?, layout_right_width?, sidebar_left_mobile?, sidebar_right_mobile?, layout_max_width?, content_max_width?, use_main_layout?, front_theme_default?}` |
 | `company.update` | `{}` | `{name?, owner?, tel?, fax?, email?, business_number?, tongsin_number?, zipcode?, address?, address_detail?, privacy_officer?, privacy_email?, cs_tel?, cs_time?}` — 태그 없는 글만, 빈 문자열은 지운다. 줄바꿈은 `cs_time` 만 |
+| `seo.update` | `{}` | `{meta_title?, meta_description?, meta_keywords?, sns_channels?}` — 검색 결과·공유 미리보기 정보. 태그·줄바꿈 없는 글(제목 100자, 설명·키워드 300자). `sns_channels` 는 `[{type, url}]` 목록 전체를 바꾸고(최대 20개, 빈 목록은 모두 지움), `type` 은 `tool_options`, `url` 은 http(s) 주소만. 분석·추적 코드, 스크립트, 소유 확인 코드, robots.txt 는 다루지 않는다 |
 | `theme.apply` | `{}` | `{frame?, index?, member?, auth?, mypage?, policy?, search?}` |
 | `board_group.add` | `{}` | `{group_slug, group_name}` |
 | `board.add` | `{group: 그룹ID}` | `{board_slug, board_name, 설정?}` |
@@ -133,6 +134,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 - include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
 - 시스템 메뉴(`system: true`)는 트리에서 뺄 수 없고, 확장이 관리하는 메뉴(`locked: true`)와 함께 이름·표시 여부만 바꾼다.
 - `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 로고 업로드, 게시판 삭제는 도구에 없다.
+- 분석·추적 코드(GA·GTM 등), 사이트 소유 확인 코드, 사용자 스크립트, robots.txt 는 관리자 화면에서만 고친다.
 
 ## 스냅샷
 
@@ -141,7 +143,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | 키 | 내용 |
 |---|---|
 | `protocol_version`, `site_revision` | 변경안의 `observed_site_revision` 에 그대로 적는다 |
-| `site.config`, `site.company`, `site.theme` | `site.update`·`company.update`·`theme.apply` 가 고치는 값만 |
+| `site.config`, `site.company`, `site.seo`, `site.theme` | `site.update`·`company.update`·`seo.update`·`theme.apply` 가 고치는 값만 |
 | `blocks.positions` | 쓸 수 있는 위치 이름 |
 | `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
 | `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`)와 그 행 |

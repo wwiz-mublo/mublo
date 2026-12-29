@@ -98,6 +98,7 @@ final class SiteEditorControllerTest extends TestCase
         $snapshot = self::data($this->controller()->snapshot(...$this->request('GET')));
         self::assertSame('옛 이름', $snapshot['site']['config']['site_title']);
         self::assertArrayHasKey('business_number', $snapshot['site']['company']);
+        self::assertSame(['meta_title', 'meta_description', 'meta_keywords', 'sns_channels'], array_keys($snapshot['site']['seo']));
         self::assertNull($snapshot['boards']);
         $top = array_values(array_filter($snapshot['blocks']['slots'], static fn (array $s): bool => $s['slot'] === ['position' => 'index']));
         self::assertSame('상단 소개', $top[0]['rows'][0]['admin_title']);

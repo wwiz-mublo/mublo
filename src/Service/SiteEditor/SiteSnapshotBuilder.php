@@ -51,6 +51,7 @@ final class SiteSnapshotBuilder
             'site' => [
                 'config' => SiteConfigOperationHandler::pick($this->settings->getSiteConfig($domainId), SiteConfigOperationHandler::SITE_FIELDS),
                 'company' => SiteConfigOperationHandler::pick($this->settings->getCompanyConfig($domainId), SiteConfigOperationHandler::COMPANY_FIELDS),
+                'seo' => SiteConfigOperationHandler::pick($this->settings->getSeoConfig($domainId), SiteConfigOperationHandler::SEO_FIELDS),
                 'theme' => SiteConfigOperationHandler::pick($this->settings->getThemeConfig($domainId), SiteConfigOperationHandler::THEME_FIELDS),
             ],
             'blocks' => $this->blocks($domainId, $placements),

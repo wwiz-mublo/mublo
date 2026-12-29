@@ -52,6 +52,17 @@ final class SqliteSiteSettings extends DomainSettingsService
         return array_merge($this->getDefaultCompanyConfig(), $this->stored($domainId, 'company'));
     }
 
+    public function getSeoConfig(int $domainId): array
+    {
+        return array_merge($this->getDefaultSeoConfig(), $this->stored($domainId, 'seo'));
+    }
+
+    public function updateSeoConfig(int $domainId, array $config, ?SiteMutationContext $mutationContext = null): Result
+    {
+        $this->commit($domainId, 'seo', $config, $mutationContext);
+        return Result::success('SEO 설정이 저장되었습니다.');
+    }
+
     public function updateCompanyConfig(int $domainId, array $config, ?SiteMutationContext $mutationContext = null): Result
     {
         $this->commit($domainId, 'company', $config, $mutationContext);
