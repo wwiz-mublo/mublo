@@ -64,6 +64,12 @@ final class SiteEditProtocol
             'input' => '{name?, owner?, tel?, fax?, email?, business_number?, tongsin_number?, zipcode?, address?, address_detail?, privacy_officer?, privacy_email?, cs_tel?, cs_time?}',
             'summary' => '화면 하단 등에 나오는 회사 정보(상호·대표자·연락처·사업자번호·통신판매업 신고번호·주소·개인정보 보호책임자·상담 전화와 시간)를 고친다. 운영자가 알려 준 값만 넣고 지어내지 않는다. 빈 문자열은 지운다.',
         ],
+        'seo.update' => [
+            'group' => 'site',
+            'target' => '{}',
+            'input' => '{meta_title?, meta_description?, meta_keywords?, sns_channels?: [{type, url}]}',
+            'summary' => '검색 결과·공유 미리보기에 쓰는 사이트 제목·설명·키워드와 SNS 채널 링크를 고친다. sns_channels 는 목록 전체를 바꾼다(type 은 tool_options). 분석·추적 코드와 스크립트는 다루지 않는다.',
+        ],
         'theme.apply' => ['group' => 'site', 'target' => '{}', 'input' => '{frame?, index?, member?, auth?, mypage?, policy?, search?}', 'summary' => '프런트 스킨을 바꾼다. tool_options 의 스킨만.'],
         'board_group.add' => ['group' => 'board', 'target' => '{}', 'input' => '{group_slug, group_name}', 'summary' => '게시판 그룹을 만든다.'],
         'board.add' => ['group' => 'board', 'target' => '{group: 그룹ID}', 'input' => '{board_slug, board_name, 설정?}', 'summary' => '게시판을 만든다. 첫 안내 글은 넣지 않는다.'],

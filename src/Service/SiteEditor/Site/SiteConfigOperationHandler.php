@@ -10,28 +10,32 @@ use Mublo\Contract\SiteEditor\SiteEditorOperationResult;
 use Mublo\Contract\SiteEditor\SiteEditorToolOptionsInterface;
 use Mublo\Core\Rendering\ThemeSkinPolicy;
 use Mublo\Core\Result\Result;
+use Mublo\Helper\Sns\SnsHelper;
 use Mublo\Service\Domain\DomainSettingsService;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use Mublo\Service\SiteEditor\SiteEditRejection;
 
 /**
- * site.update·company.update·theme.apply 도구 — 사이트 설정 일부, 회사 정보, 프론트 스킨을 고친다.
+ * site.update·company.update·seo.update·theme.apply 도구 — 사이트 설정 일부, 회사 정보, 검색·공유 정보, 프론트 스킨을 고친다.
  *
  * | 도구 | target | input |
  * |---|---|---|
  * | site.update | {} | SITE_FIELDS 중 고칠 것 |
  * | company.update | {} | COMPANY_FIELDS 중 고칠 것. 빈 문자열은 지운다 |
+ * | seo.update | {} | SEO_FIELDS 중 고칠 것. sns_channels 는 목록 전체를 바꾼다 |
  * | theme.apply | {} | THEME_FIELDS 중 바꿀 스킨 {frame: "basic", ...} |
  *
  * - 운영 설정(관리자 메일·가입·비밀번호 정책·검색·시간대 등)은 다루지 않는다. 화면 모습에 관한 키만 연다.
  * - 관리자 스킨(admin)과 패키지 프레임 오버라이드는 다루지 않는다.
+ * - SEO 중 분석·추적 코드, 사용자 스크립트, 사이트 소유 확인 코드, robots.txt 는 다루지 않는다(사이트 밖으로 데이터를
+ *   보내거나 스크립트를 싣는 값이다). 로고·파비콘·OG 이미지는 자산 선택 도구 몫이다.
  * - super_ 스킨은 최고관리자만 고를 수 있다. 저장 경로가 SUPER 도메인 여부를 한 번 더 본다.
  *
- * 저장은 기존 설정 저장 경로(DomainSettingsService)로 하고, 자원은 그 경로가 기록하는 config:site·config:company·config:theme 다.
+ * 저장은 기존 설정 저장 경로(DomainSettingsService)로 하고, 자원은 그 경로가 기록하는 config:site·config:company·config:seo·config:theme 다.
  */
 final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInterface, SiteEditorToolOptionsInterface
 {
-    public const TOOLS = ['site.update', 'company.update', 'theme.apply'];
+    public const TOOLS = ['site.update', 'company.update', 'seo.update', 'theme.apply'];
 
     /** site.update 로 고칠 수 있는 site_config 키. */
     public const SITE_FIELDS = [
@@ -47,6 +51,13 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
         'name', 'owner', 'tel', 'fax', 'email', 'business_number', 'tongsin_number',
         'zipcode', 'address', 'address_detail', 'privacy_officer', 'privacy_email', 'cs_tel', 'cs_time',
     ];
+
+    /** seo.update 로 고칠 수 있는 seo_config 키 — 관리자 'SEO' 화면의 기본 메타 정보와 SNS 채널. */
+    public const SEO_FIELDS = ['meta_title', 'meta_description', 'meta_keywords', 'sns_channels'];
+
+    private const SEO_TEXT_LIMITS = ['meta_title' => 100, 'meta_description' => 300, 'meta_keywords' => 300];
+    private const MAX_SNS_CHANNELS = 20;
+    private const MAX_URL_LENGTH = 255;
 
     /** theme.apply 로 바꿀 수 있는 theme_config 키(프론트 스킨). */
     public const THEME_FIELDS = ['frame', 'index', 'member', 'auth', 'mypage', 'policy', 'search'];
@@ -74,6 +85,13 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
                 'layout_type' => array_map(static fn (string $v): array => ['value' => $v, 'label' => $v], self::LAYOUT_TYPES),
                 'front_theme_default' => array_map(static fn (string $v): array => ['value' => $v, 'label' => $v], DomainSettingsService::FRONT_THEME_MODES),
             ];
+        }
+        if ($tool === 'seo.update') {
+            return ['sns_channels' => array_map(
+                static fn (string $type, string $label): array => ['value' => $type, 'label' => $label],
+                array_keys(SnsHelper::getTypeOptions()),
+                array_values(SnsHelper::getTypeOptions())
+            )];
         }
         if ($tool !== 'theme.apply') {
             return [];
@@ -107,6 +125,8 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
             $this->assertSiteValues($input);
         } elseif ($tool === 'company.update') {
             $operation['input'] = $this->companyValues($input);
+        } elseif ($tool === 'seo.update') {
+            $operation['input'] = $this->seoValues($input);
         } else {
             $this->assertThemeValues($input, (bool) ($context->snapshot['actor']['is_super'] ?? false));
         }
@@ -123,7 +143,7 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
     {
         $mutation = $context->mutationContext;
         if ($mutation === null) {
-            throw new \LogicException('site.update·company.update·theme.apply must run inside a site mutation context.');
+            throw new \LogicException('site config tools must run inside a site mutation context.');
         }
         $operation = $this->validate($operation, $context);
         $input = (array) $operation['input'];
@@ -140,6 +160,12 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
             $this->ensure($this->settings->updateCompanyConfig($domainId, $input, $mutation));
             $after = self::pick($this->settings->getCompanyConfig($domainId), self::COMPANY_FIELDS);
             return $this->result('company', $before, $after, array_keys($input));
+        }
+        if ($operation['tool'] === 'seo.update') {
+            $before = self::pick($this->settings->getSeoConfig($domainId), self::SEO_FIELDS);
+            $this->ensure($this->settings->updateSeoConfig($domainId, $input, $mutation));
+            $after = self::pick($this->settings->getSeoConfig($domainId), self::SEO_FIELDS);
+            return $this->result('seo', $before, $after, array_keys($input));
         }
 
         $before = self::pick($this->settings->getThemeConfig($domainId), self::THEME_FIELDS);
@@ -239,6 +265,60 @@ final class SiteConfigOperationHandler implements SiteEditorOperationHandlerInte
                 throw $this->invalid("회사 정보 {$field} 값이 올바르지 않습니다.");
             }
             $clean[$field] = $value;
+        }
+        return $clean;
+    }
+
+    /**
+     * 검색 결과·공유 미리보기의 meta 태그에 들어가는 값이라 태그·제어 문자 없는 한 줄만 받는다.
+     * SNS 채널은 관리자 화면처럼 {type, url} 목록 전체를 바꾸고, 주소는 http(s) 만 받는다(화면 링크가 된다).
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    private function seoValues(array $values): array
+    {
+        $unknown = array_diff(array_keys($values), self::SEO_FIELDS);
+        if ($unknown !== []) {
+            throw $this->invalid('seo.update 로 바꿀 수 없는 설정입니다: ' . implode(', ', $unknown) . '. 분석·추적 코드와 스크립트는 관리자 화면에서만 바꿉니다.');
+        }
+        $clean = [];
+        foreach ($values as $field => $value) {
+            if ($field === 'sns_channels') {
+                $clean[$field] = $this->snsChannels($value);
+                continue;
+            }
+            $value = is_string($value) ? trim($value) : null;
+            if ($value === null || mb_strlen($value) > self::SEO_TEXT_LIMITS[$field] || preg_match('/[<>]|\p{Cc}/u', $value) !== 0) {
+                throw $this->invalid("SEO 설정 {$field} 는 태그·줄바꿈 없는 " . self::SEO_TEXT_LIMITS[$field] . '자 이하 글입니다.');
+            }
+            $clean[$field] = $value;
+        }
+        return $clean;
+    }
+
+    /**
+     * @return list<array{type: string, url: string}>
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    private function snsChannels(mixed $channels): array
+    {
+        if (!is_array($channels) || !array_is_list($channels) || count($channels) > self::MAX_SNS_CHANNELS) {
+            throw $this->invalid('sns_channels 는 {type, url} 목록입니다(최대 ' . self::MAX_SNS_CHANNELS . '개, 비우면 모두 지움).');
+        }
+        $clean = [];
+        foreach ($channels as $channel) {
+            $type = is_array($channel) ? ($channel['type'] ?? null) : null;
+            $url = is_array($channel) && is_string($channel['url'] ?? null) ? trim($channel['url']) : '';
+            if (!is_array($channel) || array_diff(array_keys($channel), ['type', 'url']) !== []
+                || !is_string($type) || SnsHelper::getType($type) === null) {
+                throw $this->invalid('sns_channels 의 type 은 ' . implode(', ', array_keys(SnsHelper::getTypes())) . ' 중 하나입니다.');
+            }
+            if (strlen($url) > self::MAX_URL_LENGTH || preg_match('#^https?://[^\s"<>]+$#i', $url) !== 1) {
+                throw $this->invalid("sns_channels 의 {$type} 주소는 http(s):// 로 시작하는 주소입니다.");
+            }
+            $clean[] = ['type' => $type, 'url' => $url];
         }
         return $clean;
     }

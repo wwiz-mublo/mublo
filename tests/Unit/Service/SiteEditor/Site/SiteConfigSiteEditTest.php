@@ -9,7 +9,7 @@ use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
 
-/** site.update·theme.apply 를 엔진과 실제 트랜잭션(SQLite)으로 확인한다. */
+/** site.update·company.update·seo.update·theme.apply 를 엔진과 실제 트랜잭션(SQLite)으로 확인한다. */
 final class SiteConfigSiteEditTest extends TestCase
 {
     private const DOMAIN = 7;
@@ -127,6 +127,76 @@ final class SiteConfigSiteEditTest extends TestCase
                 $this->operator
             ));
         }
+    }
+
+    public function testSeoInfoIsPreviewedAppliedAndRestoredWithoutTouchingScripts(): void
+    {
+        $this->site->settings->seed(self::DOMAIN, 'seo', [
+            'meta_title' => '옛 제목',
+            'custom_head_script' => '<script>keep()</script>',
+            'google_analytics' => 'G-KEEP',
+            'sns_channels' => [['type' => 'youtube', 'url' => 'https://youtube.com/@old']],
+        ]);
+        $before = $this->site->settings->getSeoConfig(self::DOMAIN);
+        $plan = SiteEditHarness::plan([SiteEditHarness::op('op_01', 'seo.update', [], [
+            'meta_title' => ' 새 제목 ',
+            'meta_description' => '꽃과 화분을 파는 가게',
+            'sns_channels' => [
+                ['type' => 'instagram', 'url' => 'https://instagram.com/shop'],
+                ['type' => 'blog_naver', 'url' => 'https://blog.naver.com/shop'],
+            ],
+        ])]);
+
+        $id = $this->site->engine->validate(self::DOMAIN, $plan, SiteEditActor::api())['change_set_id'];
+        $preview = $this->site->engine->preview(self::DOMAIN, $id, SiteEditActor::api());
+        $this->assertSame($before, $this->site->settings->getSeoConfig(self::DOMAIN));
+        $state = $this->site->engine->previewState(self::DOMAIN, $preview['preview_token'])['state']['resources'];
+        $this->assertSame('새 제목', $state['config:seo']['after']['values']['meta_title']);
+
+        $this->site->engine->apply(self::DOMAIN, $id, SiteEditActor::api());
+        $seo = $this->site->settings->getSeoConfig(self::DOMAIN);
+        $this->assertSame('새 제목', $seo['meta_title']);
+        $this->assertSame('꽃과 화분을 파는 가게', $seo['meta_description']);
+        $this->assertSame(['instagram', 'blog_naver'], array_column($seo['sns_channels'], 'type'));
+        $this->assertSame('<script>keep()</script>', $seo['custom_head_script']);
+        $this->assertSame('G-KEEP', $seo['google_analytics']);
+
+        $this->site->engine->restore(self::DOMAIN, $id, SiteEditActor::api());
+        $this->assertEquals($before, $this->site->settings->getSeoConfig(self::DOMAIN));
+    }
+
+    public function testSeoInfoAcceptsOnlyPlainTextAndSafeSnsLinks(): void
+    {
+        foreach ([
+            ['custom_head_script' => '<script></script>'],
+            ['google_analytics' => 'G-123'],
+            ['robots_txt' => 'Disallow: /'],
+            ['og_image' => '/x.png'],
+            ['meta_title' => '<title>x</title>'],
+            ['meta_description' => "두\n줄"],
+            ['meta_title' => str_repeat('가', 101)],
+            ['meta_keywords' => ['꽃']],
+            ['sns_channels' => 'https://instagram.com/shop'],
+            ['sns_channels' => ['type' => 'instagram', 'url' => 'https://instagram.com/shop']],
+            ['sns_channels' => [['type' => 'myspace', 'url' => 'https://myspace.com/shop']]],
+            ['sns_channels' => [['type' => 'instagram', 'url' => 'javascript:alert(1)']]],
+            ['sns_channels' => [['type' => 'instagram', 'url' => 'https://x.com/"onmouseover=1']]],
+            ['sns_channels' => [['type' => 'instagram', 'url' => 'https://instagram.com/shop', 'icon' => 'x']]],
+            ['sns_channels' => array_fill(0, 21, ['type' => 'instagram', 'url' => 'https://instagram.com/shop'])],
+        ] as $input) {
+            SiteEditHarness::assertRejected(SiteEditErrorCode::OPERATION_INVALID, fn () => $this->site->engine->validate(
+                self::DOMAIN,
+                SiteEditHarness::plan([SiteEditHarness::op('op_01', 'seo.update', [], $input)]),
+                $this->operator
+            ));
+        }
+    }
+
+    public function testEmptySnsListClearsTheChannels(): void
+    {
+        $this->site->settings->seed(self::DOMAIN, 'seo', ['sns_channels' => [['type' => 'youtube', 'url' => 'https://youtube.com/@old']]]);
+        $this->site->applied(self::DOMAIN, [SiteEditHarness::op('op_01', 'seo.update', [], ['sns_channels' => []])], $this->operator);
+        $this->assertSame([], $this->site->settings->getSeoConfig(self::DOMAIN)['sns_channels']);
     }
 
     public function testRestoreIsRejectedWhenTheSettingsChangedAfterApply(): void
