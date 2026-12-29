@@ -18,6 +18,7 @@ use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use Mublo\Service\SiteEditor\SiteSnapshotBuilder;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
+use Tests\Unit\Service\SiteEditor\Fixture\SqliteFrameStore;
 
 /** 웹 AI 입력창 — 스냅샷 축약·응답 스키마, AI 응답 → 엔진 검증·미리보기. */
 final class SiteEditPlannerTest extends TestCase
@@ -282,6 +283,72 @@ final class SiteEditPlannerTest extends TestCase
      * @param list<array<string,string>> $operations
      * @return array<string,mixed>
      */
+    public function testHeaderModeSendsOnlyTheHeaderWithTokensAndPreviewsTheUpdate(): void
+    {
+        $this->site->frames->saveDraft(self::DOMAIN, 'header', '<header class="mublo-header">운영 헤더</header>', '.mublo-header{}');
+        $this->site->frames->publish(self::DOMAIN, 'header');
+        $html = '<header class="mublo-header">새 헤더</header>';
+        $this->answers[] = $this->answer([[
+            'op_id' => 'op_01', 'tool' => 'frame.update', 'note' => '헤더 문구', 'target_json' => '{"part":"header"}',
+            'input_json' => json_encode(['html_draft' => ['request' => '문구', 'html' => $html, 'css' => '']], JSON_UNESCAPED_UNICODE),
+        ]]);
+
+        $result = $this->planner()->plan(self::DOMAIN, $this->operator, '헤더 문구 바꿔줘', 'screen:main', [], 'header');
+
+        $prompt = $this->requests[0];
+        $this->assertStringContainsString('운영 헤더', $prompt->getUserPrompt());
+        $this->assertStringContainsString('"tokens":[{"name":"site_name"', $prompt->getUserPrompt());
+        $this->assertStringNotContainsString('메인 소개', $prompt->getUserPrompt(), '블록 행은 싣지 않는다');
+        $this->assertStringContainsString('mubloPanelToggle', $prompt->getSystemPrompt());
+        $tools = $prompt->getResponseSchema()['properties']['operations']['items']['properties']['tool']['enum'];
+        $this->assertContains('frame.update', $tools);
+        $this->assertContains('site.update', $tools);
+        $this->assertNotContains('block.add', $tools);
+
+        $this->assertNotNull($result['change_set_id']);
+        $this->assertSame('운영 헤더', strip_tags((string) $this->site->frameStore->findPublished(self::DOMAIN, 'header')['html']), '미리보기 전에는 그대로');
+    }
+
+    public function testScreenModeOffersNoFrameToolsAndRejectsThem(): void
+    {
+        $this->answers[] = $this->answer([]);
+        $this->planner()->plan(self::DOMAIN, $this->operator, '정리해줘', 'screen:main');
+        $this->assertNotContains('frame.update', $this->requests[0]->getResponseSchema()['properties']['operations']['items']['properties']['tool']['enum']);
+        $this->assertStringNotContainsString('frame.update', $this->requests[0]->getSystemPrompt());
+
+        $op = ['op_id' => 'op_01', 'tool' => 'frame.revert', 'note' => '', 'target_json' => '{"part":"footer"}', 'input_json' => '{}'];
+        $this->answers[] = $this->answer([$op]);
+        SiteEditHarness::assertRejected(SiteEditErrorCode::OPERATION_INVALID, fn () => $this->planner()->plan(self::DOMAIN, $this->operator, '푸터 되돌려', 'screen:main'));
+        $this->answers[] = $this->answer([$op]);
+        SiteEditHarness::assertRejected(SiteEditErrorCode::OPERATION_INVALID, fn () => $this->planner()->plan(self::DOMAIN, $this->operator, '푸터 되돌려', 'screen:main', [], 'header'));
+        $this->assertNull($this->site->frameStore->find(self::DOMAIN, 'footer'));
+    }
+
+    public function testSkinFrameStartsFromSeedAndFitsTheBudget(): void
+    {
+        $this->answers[] = $this->answer([]);
+        $this->planner()->plan(self::DOMAIN, $this->operator, '푸터 정리', '', [], 'footer');
+        $prompt = $this->requests[0];
+        $this->assertStringContainsString('{{theme_switch}}', $prompt->getUserPrompt(), '스킨이면 시드가 출발점');
+        $this->assertStringContainsString('"source":"skin"', $prompt->getUserPrompt());
+        $this->assertLessThanOrEqual(SiteEditPromptBuilder::PROMPT_BUDGET, mb_strlen($prompt->getSystemPrompt() . $prompt->getUserPrompt()));
+    }
+
+    public function testOversizedFrameOrUnknownTargetIsRefusedWithoutCallingTheAi(): void
+    {
+        $this->site->frames->saveDraft(self::DOMAIN, 'footer', '<footer>' . str_repeat('가', SiteEditPromptBuilder::FRAME_MAX_CHARS) . '</footer>');
+        $this->site->frames->publish(self::DOMAIN, 'footer');
+        foreach (['footer', 'sidebar'] as $frame) {
+            try {
+                $this->planner()->plan(self::DOMAIN, $this->operator, '푸터 정리', '', [], $frame);
+                $this->fail('AI 를 부르기 전에 거절해야 합니다.');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertNotSame('', $e->getMessage());
+            }
+        }
+        $this->assertSame([], $this->requests);
+    }
+
     private function answer(array $operations, string $reply = '바꿨습니다.'): array
     {
         return ['reply' => $reply, 'summary' => 'AI 편집', 'operations' => $operations];
@@ -322,7 +389,10 @@ final class SiteEditPlannerTest extends TestCase
             $pages,
             $this->site->menus,
             new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]), SiteEditHarness::passThroughHtml()),
-            new ContractRegistry()
+            new ContractRegistry(),
+            null,
+            $this->site->frames,
+            SqliteFrameStore::passThroughDraft()
         );
         return new SiteEditPlanner($gateway, $snapshots, new SiteEditPromptBuilder(), $this->site->engine, $assets);
     }

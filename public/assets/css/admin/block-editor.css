@@ -650,6 +650,9 @@ body.bke-body {
 .bke-siteai__settings { margin-left: auto; font-size: 11.5px; }
 .bke-siteai__body { overflow-y: auto; padding: 4px 14px 14px; }
 .bke-siteai__body textarea { margin-top: 10px; resize: vertical; }
+.bke-siteai__target { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.bke-siteai__target .form-label { flex: 0 0 auto; color: var(--bs-secondary-color); }
+.bke-siteai__target .form-select { flex: 1 1 auto; min-width: 0; }
 .bke-siteai__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .bke-siteai__actions .bke-note { margin-top: 0; padding: 4px 8px; }
 .bke-siteai__actions .bke-btn, .bke-siteai__set .bke-btn { flex: 0 0 auto; }

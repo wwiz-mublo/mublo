@@ -27,7 +27,7 @@ final class SiteEditController
     ) {
     }
 
-    /** POST /admin/block-editor/site-edit/plan  {prompt, context} */
+    /** POST /admin/block-editor/site-edit/plan  {prompt, context, asset_ids?, frame?: header|footer} */
     public function plan(array $params, Context $context): JsonResponse
     {
         $request = $context->getRequest();
@@ -36,7 +36,8 @@ final class SiteEditController
             $actor,
             (string) $request->json('prompt', ''),
             (string) $request->json('context', ''),
-            array_values(array_filter((array) $request->json('asset_ids', []), 'is_int'))
+            array_values(array_filter((array) $request->json('asset_ids', []), 'is_int')),
+            (string) $request->json('frame', '')
         ));
     }
 

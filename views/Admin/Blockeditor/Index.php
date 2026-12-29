@@ -34,7 +34,7 @@
     <span class="bke-context-chip" id="bkeContextChip" style="display:none;"></span>
     <div class="bke-topbar__spacer"></div>
     <?php if (!empty($siteAiAvailable)): ?>
-    <button type="button" class="bke-btn bke-btn--soft bke-siteai-toggle" id="bkeSiteAiBtn" title="AI 에게 요청해 블록·메뉴·게시판·사이트 설정을 고칩니다">
+    <button type="button" class="bke-btn bke-btn--soft bke-siteai-toggle" id="bkeSiteAiBtn" title="AI 에게 요청해 블록·메뉴·게시판·헤더·푸터·사이트 설정을 고칩니다">
         <i class="bi bi-stars"></i> AI 편집
     </button>
     <?php endif; ?>
@@ -111,6 +111,14 @@
         <button type="button" class="bke-iconbtn" id="bkeSiteAiClose" title="닫기"><i class="bi bi-x-lg"></i></button>
     </div>
     <div class="bke-siteai__body">
+        <div class="bke-siteai__target">
+            <label for="bkeSiteAiTarget" class="form-label small mb-0">고칠 곳</label>
+            <select class="form-select form-select-sm" id="bkeSiteAiTarget">
+                <option value="">보고 있는 화면 (블록·메뉴·설정)</option>
+                <option value="header">사이트 헤더</option>
+                <option value="footer">사이트 푸터</option>
+            </select>
+        </div>
         <div class="bke-note" id="bkeSiteAiWhere"></div>
         <textarea class="form-control form-control-sm" id="bkeSiteAiPrompt" rows="4" maxlength="2000"
                   placeholder="예: 메인 화면 맨 위에 겨울 할인 안내 배너를 넣고, 메뉴에 '이벤트'를 추가해줘"></textarea>

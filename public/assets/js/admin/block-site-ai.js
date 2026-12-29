@@ -20,6 +20,7 @@
     const els = {
         close: document.getElementById('bkeSiteAiClose'),
         where: document.getElementById('bkeSiteAiWhere'),
+        target: document.getElementById('bkeSiteAiTarget'),
         prompt: document.getElementById('bkeSiteAiPrompt'),
         run: document.getElementById('bkeSiteAiRun'),
         status: document.getElementById('bkeSiteAiStatus'),
@@ -40,6 +41,13 @@
         'board_group.add': '게시판 그룹 추가', 'board.add': '게시판 추가', 'board.update': '게시판 수정',
         'faq_category.add': 'FAQ 분류 추가', 'faq_category.update': 'FAQ 분류 수정', 'faq.add': 'FAQ 추가', 'faq.update': 'FAQ 수정',
         'popup.add': '팝업 추가', 'popup.update': '팝업 수정', 'banner.add': '배너 추가', 'banner.update': '배너 수정',
+        'frame.update': '헤더·푸터 바꾸기', 'frame.revert': '헤더·푸터 스킨으로',
+    };
+    const FRAME_LABELS = { header: '헤더', footer: '푸터' };
+    const PLACEHOLDERS = {
+        '': els.prompt.placeholder,
+        header: '예: 헤더 배경을 남색으로 바꾸고 로고 옆에 "무료 배송" 문구를 넣어줘',
+        footer: '예: 푸터를 두 단으로 나눠 왼쪽엔 회사 정보, 오른쪽엔 고객센터 전화번호를 크게 보여줘',
     };
     const STATUS_LABELS = { validated: '검증됨', previewed: '미리보기', applied: '적용됨', restored: '되돌림', archived: '보관' };
 
@@ -81,6 +89,7 @@
         busy = on;
         els.run.disabled = on;
         els.prompt.disabled = on;
+        els.target.disabled = on;
         els.run.innerHTML = on
             ? '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> ' + esc(label)
             : '<i class="bi bi-send"></i> 변경안 만들기';
@@ -88,6 +97,12 @@
     }
 
     function updateWhere() {
+        const frame = els.target.value;
+        els.prompt.placeholder = PLACEHOLDERS[frame] ?? PLACEHOLDERS[''];
+        if (frame) {
+            els.where.innerHTML = '모든 화면에 공통으로 보이는 <strong>사이트 ' + esc(FRAME_LABELS[frame]) + '</strong>를 고칩니다. 메뉴 항목은 블록 에디터 메뉴에서, 로고·사이트 이름·회사 정보는 함께 고칠 수 있습니다. 스크립트는 다루지 않습니다.';
+            return;
+        }
         const ctx = editor.context();
         els.where.innerHTML = ctx
             ? '지금 보고 있는 화면: <strong>' + esc(ctx.label) + '</strong> — 새 블록은 이 화면에 넣습니다. 새 페이지·메뉴·게시판·사이트 이름·회사 정보·검색 노출 정보·로고와 아이콘·스킨과 켜 둔 FAQ·팝업·배너도 고칠 수 있습니다.'
@@ -239,6 +254,7 @@
                 prompt,
                 context: editor.context()?.id || '',
                 asset_ids: picked,
+                frame: els.target.value,
             }, 180000);
             renderResult(data);
             if (data.change_set_id && data.preview_token) {
@@ -321,6 +337,7 @@
     toggle.addEventListener('click', () => (panel.style.display === 'none' ? open() : close()));
     els.close.addEventListener('click', close);
     els.run.addEventListener('click', runPlan);
+    els.target.addEventListener('change', updateWhere);
     els.prompt.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runPlan();
     });
