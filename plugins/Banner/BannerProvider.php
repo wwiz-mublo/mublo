@@ -26,6 +26,15 @@ use Mublo\Plugin\Banner\Repository\BannerRepository;
 use Mublo\Plugin\Banner\Service\BannerService;
 use Mublo\Plugin\Banner\Service\BannerDataResetter;
 use Mublo\Plugin\Banner\Subscriber\BannerBlockCacheSubscriber;
+use Mublo\Plugin\Banner\SiteEditor\BannerPreviewOverlay;
+use Mublo\Plugin\Banner\SiteEditor\BannerSiteEditHandler;
+use Mublo\Plugin\Banner\SiteEditor\BannerSiteEditRestoreHandler;
+use Mublo\Plugin\Banner\SiteEditor\BannerSiteEditSnapshot;
+use Mublo\Contract\Site\SiteMutationRecorderInterface;
+use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorPreviewOverlayInterface;
+use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorSnapshotSectionInterface;
 
 /**
  * BannerProvider
@@ -46,11 +55,18 @@ class BannerProvider implements ExtensionProviderInterface, DataResettableInterf
             return new BannerRepository($c->get(Database::class));
         });
 
-        // Service
+        // 사이트 편집 미리보기 — 미리보기 요청에서만 채워지고, 채워지면 배너 블록이 미리보기 값을 본다.
+        $container->singleton(BannerPreviewOverlay::class, fn($c) =>
+            new BannerPreviewOverlay($c->get(BannerRepository::class))
+        );
+
+        // Service — 저장은 사이트 변경 기록에 남는다(관리자 화면·사이트 편집 공통).
         $container->singleton(BannerService::class, function ($c) {
             return new BannerService(
                 $c->get(BannerRepository::class),
-                $c->get(EventDispatcher::class)
+                $c->get(EventDispatcher::class),
+                $c->has(SiteMutationRecorderInterface::class) ? $c->get(SiteMutationRecorderInterface::class) : null,
+                $c->get(BannerPreviewOverlay::class)
             );
         });
 
@@ -128,6 +144,36 @@ class BannerProvider implements ExtensionProviderInterface, DataResettableInterf
                 1,
                 '여러 개를 고르면 스킨이 차례로(슬라이드 등) 보여 준다. 기간이 지난 배너는 화면에 나오지 않는다.'
             )
+        );
+
+        // 사이트 편집 도구(banner.update)·되돌리기·스냅샷 요약·미리보기.
+        // Closure = 지연 생성. 사이트 편집 요청이 아니면 만들어지지 않는다.
+        $contracts = $container->get(ContractRegistry::class);
+        $contracts->register(
+            SiteEditorOperationHandlerInterface::class,
+            'banner',
+            fn(): BannerSiteEditHandler => new BannerSiteEditHandler(
+                $container->get(BannerService::class),
+                $container->get(BannerRepository::class)
+            )
+        );
+        $contracts->register(
+            SiteEditorResourceRestoreHandlerInterface::class,
+            'banner',
+            fn(): BannerSiteEditRestoreHandler => new BannerSiteEditRestoreHandler(
+                $container->get(BannerService::class),
+                $container->get(BannerRepository::class)
+            )
+        );
+        $contracts->register(
+            SiteEditorSnapshotSectionInterface::class,
+            'banner',
+            fn(): BannerSiteEditSnapshot => new BannerSiteEditSnapshot($container->get(BannerRepository::class))
+        );
+        $contracts->register(
+            SiteEditorPreviewOverlayInterface::class,
+            'banner',
+            fn(): BannerPreviewOverlay => $container->get(BannerPreviewOverlay::class)
         );
 
     }

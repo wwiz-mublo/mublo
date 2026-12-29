@@ -23,6 +23,21 @@ class BannerRepository extends BaseRepository
     }
 
     /**
+     * PK + domain_id 로 원본 행 조회(엔티티 변환 없이, 사이트 편집·변경 기록용)
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findRow(int $bannerId, int $domainId): ?array
+    {
+        $row = $this->db->table($this->table)
+            ->where('banner_id', '=', $bannerId)
+            ->where('domain_id', '=', $domainId)
+            ->first();
+
+        return $row ?: null;
+    }
+
+    /**
      * 도메인별 배너 목록
      */
     public function findByDomain(int $domainId, bool $activeOnly = false): array
