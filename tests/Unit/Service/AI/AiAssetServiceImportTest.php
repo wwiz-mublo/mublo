@@ -110,6 +110,15 @@ final class AiAssetServiceImportTest extends TestCase
         $this->assertCount(1, $this->service->listImages(7, 1));
     }
 
+    public function testFindImagesKeepsTheGivenOrderAndSkipsOthers(): void
+    {
+        $a = $this->service->importImage($this->png(10, 10), 'a.png', 7)['asset_id'];
+        $this->rows[] = ['asset_id' => 2, 'domain_id' => 7, 'kind' => 'document', 'title' => '문서', 'sha256' => 'x'];
+        $b = $this->service->importImage($this->png(20, 20), 'b.png', 7)['asset_id'];
+
+        $this->assertSame([$b, $a], array_column($this->service->findImages(7, [$b, 2, 99, $a, $b]), 'asset_id'));
+    }
+
     private function png(int $width, int $height): string
     {
         $image = imagecreatetruecolor($width, $height);

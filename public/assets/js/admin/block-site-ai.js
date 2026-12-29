@@ -27,7 +27,12 @@
         historyWrap: document.getElementById('bkeSiteAiHistoryWrap'),
         history: document.getElementById('bkeSiteAiHistory'),
         banner: document.getElementById('bkeSiteAiBanner'),
+        images: document.getElementById('bkeSiteAiImages'),
+        gallery: document.getElementById('bkeSiteAiGallery'),
+        upload: document.getElementById('bkeSiteAiUpload'),
+        picked: document.getElementById('bkeSiteAiPicked'),
     };
+    const MAX_PICKED = 5;
     const TOOL_LABELS = {
         'block.add': '블록 추가', 'block.update': '블록 수정', 'block.move': '블록 이동', 'block.toggle': '블록 표시',
         'block.remove': '블록 삭제', 'block.duplicate': '블록 복제', 'page.add': '페이지 추가', 'page.update': '페이지 수정', 'menu.add': '메뉴 추가', 'menu.update': '메뉴 수정',
@@ -40,6 +45,8 @@
 
     let pending = null;   // 미리보는 중인 묶음 {change_set_id, ...}
     let busy = false;
+    let images = null;    // 자료함의 이미지(블록 에디터 AI 참고 자료와 같은 목록), 처음 펼칠 때 불러온다
+    let picked = [];      // 이번 요청에 고른 이미지 id(고른 순서)
 
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -83,7 +90,7 @@
     function updateWhere() {
         const ctx = editor.context();
         els.where.innerHTML = ctx
-            ? '지금 보고 있는 화면: <strong>' + esc(ctx.label) + '</strong> — 새 블록은 이 화면에 넣습니다. 새 페이지·메뉴·게시판·사이트 이름·회사 정보·검색 노출 정보·스킨과 켜 둔 FAQ·팝업·배너도 고칠 수 있습니다.'
+            ? '지금 보고 있는 화면: <strong>' + esc(ctx.label) + '</strong> — 새 블록은 이 화면에 넣습니다. 새 페이지·메뉴·게시판·사이트 이름·회사 정보·검색 노출 정보·로고와 아이콘·스킨과 켜 둔 FAQ·팝업·배너도 고칠 수 있습니다.'
             : '왼쪽에서 화면을 고르면 그 화면을 기준으로 고칩니다.';
     }
 
@@ -98,6 +105,82 @@
     function close() {
         panel.style.display = 'none';
         toggle.classList.remove('active');
+    }
+
+    /* ---------------- 이미지 고르기 ---------------- */
+    // 자료함은 HTML 블록 AI 와 같은 주소(/admin/block-editor/ai-assets*)를 쓴다. AI 에는 id·이름·크기만 간다.
+
+    async function loadImages() {
+        try {
+            const data = await call('GET', '/admin/block-editor/ai-assets');
+            images = (data.assets || []).filter(a => a.kind === 'image');
+            picked = picked.filter(id => images.some(a => a.id === id));
+        } catch (error) {
+            images = null;
+            els.gallery.innerHTML = '<span class="text-danger small">' + esc(error.message) + '</span>';
+            return;
+        }
+        renderImages();
+    }
+
+    function sizeOf(asset) {
+        const m = asset.metadata || {};
+        return m.width && m.height ? m.width + '×' + m.height : '';
+    }
+
+    function renderImages() {
+        if (images) {
+            els.gallery.innerHTML = images.length
+                ? images.map(a =>
+                    '<button type="button" class="bke-siteai__thumb' + (picked.includes(a.id) ? ' is-picked' : '') + '" data-pick="' + esc(a.id) + '"'
+                    + ' title="' + esc((a.title || a.name) + ' ' + sizeOf(a)) + '" aria-pressed="' + (picked.includes(a.id) ? 'true' : 'false') + '">'
+                    + '<img src="' + esc(a.preview_url) + '" alt="' + esc(a.title || a.name) + '" loading="lazy"></button>'
+                ).join('')
+                : '<span class="text-muted small">올린 이미지가 없습니다.</span>';
+        }
+        els.picked.innerHTML = picked.map(id => {
+            const a = (images || []).find(x => x.id === id);
+            return a
+                ? '<span class="bke-siteai__chip"><img src="' + esc(a.preview_url) + '" alt=""><span>' + esc(a.title || a.name) + ' ' + esc(sizeOf(a)) + '</span>'
+                    + '<button type="button" data-unpick="' + esc(id) + '" title="빼기" aria-label="빼기">&times;</button></span>'
+                : '';
+        }).join('');
+    }
+
+    function togglePick(id) {
+        if (picked.includes(id)) {
+            picked = picked.filter(x => x !== id);
+        } else if (picked.length >= MAX_PICKED) {
+            setStatus('이미지는 한 번에 ' + MAX_PICKED + '개까지 고를 수 있습니다.', 'error');
+            return;
+        } else {
+            picked.push(id);
+        }
+        renderImages();
+    }
+
+    async function uploadImages(files) {
+        if (!files.length) return;
+        const fd = new FormData();
+        fd.append('_token', await MubloRequest.getCsrfToken());
+        files.forEach(file => fd.append('files[]', file));
+        setStatus('이미지를 올리는 중…');
+        try {
+            const response = await fetch('/admin/block-editor/ai-assets-upload', {
+                method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(120000),
+            });
+            let json = null;
+            try { json = await response.json(); } catch (e) { /* JSON 이 아닌 오류 페이지 */ }
+            if (!json || json.success !== true) throw new Error(json?.message || ('이미지를 올리지 못했습니다. (' + response.status + ')'));
+            await loadImages();
+            (json.data || []).forEach(a => {
+                if (a.kind === 'image' && !picked.includes(a.id) && picked.length < MAX_PICKED) picked.push(a.id);
+            });
+            renderImages();
+            setStatus(json.message || '이미지를 올렸습니다.', 'ok');
+        } catch (error) {
+            setStatus(error?.name === 'TimeoutError' ? '올리기가 너무 오래 걸립니다.' : error.message, 'error');
+        }
     }
 
     /* ---------------- 미리보기 ---------------- */
@@ -155,6 +238,7 @@
             const data = await call('POST', '/admin/block-editor/site-edit/plan', {
                 prompt,
                 context: editor.context()?.id || '',
+                asset_ids: picked,
             }, 180000);
             renderResult(data);
             if (data.change_set_id && data.preview_token) {
@@ -244,6 +328,22 @@
         const action = e.target.closest('[data-siteai]')?.dataset.siteai;
         if (action === 'apply') applyPending();
         if (action === 'cancel') cancelPending();
+    });
+    els.images.addEventListener('toggle', () => {
+        if (els.images.open && images === null) loadImages();
+    });
+    els.gallery.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-pick]');
+        if (button && !busy) togglePick(Number(button.dataset.pick));
+    });
+    els.picked.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-unpick]');
+        if (button && !busy) togglePick(Number(button.dataset.unpick));
+    });
+    els.upload.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        await uploadImages(files);
     });
     els.history.addEventListener('click', (e) => {
         const button = e.target.closest('[data-siteai="restore"]');

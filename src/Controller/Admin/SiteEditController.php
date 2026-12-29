@@ -35,7 +35,8 @@ final class SiteEditController
             $domainId,
             $actor,
             (string) $request->json('prompt', ''),
-            (string) $request->json('context', '')
+            (string) $request->json('context', ''),
+            array_values(array_filter((array) $request->json('asset_ids', []), 'is_int'))
         ));
     }
 

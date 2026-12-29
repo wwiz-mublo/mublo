@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Mublo\Service\SiteEditor\Planner;
 
+use Mublo\Service\AI\AiAssetService;
 use Mublo\Contract\AI\AiGatewayInterface;
 use Mublo\Contract\AI\AiRequest;
 use Mublo\Service\SiteEditor\SiteEditActor;
@@ -26,9 +27,14 @@ final class SiteEditPlanner
         private readonly AiGatewayInterface $ai,
         private readonly SiteSnapshotBuilder $snapshots,
         private readonly SiteEditPromptBuilder $prompts,
-        private readonly SiteEditEngine $engine
+        private readonly SiteEditEngine $engine,
+        // 없으면 운영자가 고른 이미지를 받지 않는다.
+        private readonly ?AiAssetService $assets = null
     ) {
     }
+
+    /** 한 요청에 고를 수 있는 이미지 수 */
+    public const MAX_SELECTED_ASSETS = 5;
 
     public function isAvailable(int $domainId): bool
     {
@@ -40,16 +46,19 @@ final class SiteEditPlanner
      *     reply:string, summary:string, change_set_id:?string, operations:list<array{op_id:string,tool:string,note:string}>,
      *     preview_token:?string, expires_at:?string, warnings:list<string>, model:string
      * }
-     * @throws \InvalidArgumentException 요청·화면이 상한을 넘음
+     * @param list<int> $assetIds 운영자가 이 요청에 고른 이미지 자료(최대 MAX_SELECTED_ASSETS개). AI 에는 id·제목·크기만 간다
+     * @throws \InvalidArgumentException 요청·화면이 상한을 넘음, 고른 이미지가 없거나 너무 많음
      * @throws \RuntimeException AI 설정이 없거나 AI 호출 실패
      * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException 변경안이 거절됨
      */
-    public function plan(int $domainId, SiteEditActor $actor, string $request, string $focus): array
+    public function plan(int $domainId, SiteEditActor $actor, string $request, string $focus, array $assetIds = []): array
     {
         if (!$this->ai->isAvailable($domainId)) {
             throw new \RuntimeException('AI 설정에서 API 키를 등록하고 기능을 켜 주세요.');
         }
-        $prompt = $this->prompts->build($this->snapshots->build($domainId, $actor), $request, $focus, $this->engine->toolCatalog());
+        $snapshot = $this->snapshots->build($domainId, $actor);
+        $snapshot['selected_assets'] = $this->selectedAssets($domainId, $assetIds);
+        $prompt = $this->prompts->build($snapshot, $request, $focus, $this->engine->toolCatalog());
         $response = $this->ai->generate($domainId, new AiRequest($prompt['system'], $prompt['user'], $prompt['schema']));
         $answer = $response->getData();
 
@@ -119,6 +128,26 @@ final class SiteEditPlanner
             throw self::unreadable($index);
         }
         return $value;
+    }
+
+    /**
+     * @param array<mixed> $assetIds
+     * @return list<array<string, mixed>>
+     */
+    private function selectedAssets(int $domainId, array $assetIds): array
+    {
+        if ($assetIds === []) {
+            return [];
+        }
+        $ids = array_values(array_unique(array_map('intval', $assetIds)));
+        if (count($ids) > self::MAX_SELECTED_ASSETS) {
+            throw new \InvalidArgumentException('이미지는 한 번에 ' . self::MAX_SELECTED_ASSETS . '개까지 고를 수 있습니다.');
+        }
+        $found = $this->assets?->findImages($domainId, $ids) ?? [];
+        if (count($found) !== count($ids)) {
+            throw new \InvalidArgumentException('고른 이미지를 찾을 수 없습니다. 자료함을 새로 불러와 다시 골라 주세요.');
+        }
+        return $found;
     }
 
     private static function unreadable(int $index): \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException

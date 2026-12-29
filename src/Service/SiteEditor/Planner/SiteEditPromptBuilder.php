@@ -117,7 +117,8 @@ final class SiteEditPromptBuilder
 - has_include 가 true 인 행, locked 메뉴의 주소, system 메뉴 제거는 하지 않는다.
 - extensions 는 확장(FAQ 등)이 고칠 수 있게 내놓은 데이터다. 그 도구의 target 에는 거기 있는 ID 만 쓴다.
   *_preview 는 본문 앞부분만이다. 본문(답변 등)을 고칠 때는 새 본문 전체를 준다. truncated 가 true 면 목록 일부만 보인다.
-- 이미지(site.images)는 assets 에 있는 asset_id 로만 지정한다. 이미지 내용은 볼 수 없으니 제목·크기로 고르고, 맞는 자료가 없으면 바꾸지 말고 reply 에 이미지 자료를 올려 달라고 적는다.
+- 이미지(site.images)는 selected_assets·assets 에 있는 asset_id 로만 지정한다. 이미지 내용은 볼 수 없으니 제목·크기로 고르고, 맞는 자료가 없으면 바꾸지 말고 reply 에 이미지를 골라 달라고 적는다.
+  selected_assets 는 운영자가 이번 요청에 고른 이미지다. "이 이미지"·"이걸로" 는 이것을 가리킨다.
 - 선택지(tool_options)가 있는 값(스킨·레이아웃·게시판 그룹 등)은 그 안에서만 고른다.
 - 요청이 모호하면 가장 작은 변경으로 하고 reply 에 가정을 적는다. 요청과 관계없는 곳은 바꾸지 않는다.
 PROMPT;
@@ -177,6 +178,8 @@ PROMPT;
             ];
         }
 
+        $selected = array_values((array) ($snapshot['selected_assets'] ?? []));
+        $selectedIds = array_column($selected, 'asset_id');
         $data = [
             'editing_screen' => $where['label'],
             'site' => $snapshot['site'] ?? [],
@@ -186,10 +189,11 @@ PROMPT;
             'menus' => $menus,
             'boards' => $boards,
             'extensions' => self::extensions($snapshot['extensions'] ?? []),
-            'assets' => array_map(static fn (array $a): array => [
-                'asset_id' => $a['asset_id'] ?? null, 'title' => $a['title'] ?? null,
-                'width' => $a['width'] ?? null, 'height' => $a['height'] ?? null,
-            ], array_slice((array) ($snapshot['assets'] ?? []), 0, self::PROMPT_ASSETS)),
+            'selected_assets' => array_map(self::asset(...), $selected),
+            'assets' => array_map(self::asset(...), array_slice(array_values(array_filter(
+                (array) ($snapshot['assets'] ?? []),
+                static fn (array $a): bool => !in_array($a['asset_id'] ?? null, $selectedIds, true)
+            )), 0, self::PROMPT_ASSETS)),
             'tool_options' => array_filter((array) ($snapshot['tools'] ?? []), static fn (mixed $o): bool => $o !== []),
             'content_types' => self::contentTypes((array) ($snapshot['content_types'] ?? [])),
             'display_fields' => self::displayGroups((array) ($snapshot['display_fields'] ?? [])),
@@ -197,6 +201,12 @@ PROMPT;
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         return "운영자가 보고 있는 화면: {$where['label']}\n\n## 운영자 요청\n{$request}\n\n## 사이트 스냅샷(JSON)\n{$json}";
+    }
+
+    /** @param array<string, mixed> $a @return array<string, mixed> 이미지 자료 — 내용 없이 id·제목·크기만 */
+    private static function asset(array $a): array
+    {
+        return ['asset_id' => $a['asset_id'] ?? null, 'title' => $a['title'] ?? null, 'width' => $a['width'] ?? null, 'height' => $a['height'] ?? null];
     }
 
     /** 프롬프트에 싣는 이미지 자료 수(최근 것부터) */

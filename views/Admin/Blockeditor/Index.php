@@ -114,6 +114,16 @@
         <div class="bke-note" id="bkeSiteAiWhere"></div>
         <textarea class="form-control form-control-sm" id="bkeSiteAiPrompt" rows="4" maxlength="2000"
                   placeholder="예: 메인 화면 맨 위에 겨울 할인 안내 배너를 넣고, 메뉴에 '이벤트'를 추가해줘"></textarea>
+        <div class="bke-siteai__picked" id="bkeSiteAiPicked"></div>
+        <details class="bke-siteai__images" id="bkeSiteAiImages">
+            <summary><i class="bi bi-image"></i> 이미지 고르기 <span class="bke-siteai__hint">로고·파비콘·공유 이미지에 쓸 그림</span></summary>
+            <div class="bke-siteai__gallery" id="bkeSiteAiGallery"><span class="text-muted small">자료를 불러오는 중…</span></div>
+            <label class="bke-btn bke-siteai__upload">
+                <i class="bi bi-upload"></i> 이미지 올리기
+                <input type="file" id="bkeSiteAiUpload" accept=".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp" multiple hidden>
+            </label>
+            <div class="bke-note">AI 는 그림을 보지 못하고 이름과 크기만 압니다. 고른 이미지는 "이걸로 로고 바꿔줘"처럼 가리킬 수 있습니다(최대 5개). 이 자료함은 HTML 블록 AI 의 참고 자료와 같습니다.</div>
+        </details>
         <div class="bke-siteai__actions">
             <button type="button" class="bke-btn bke-btn--primary" id="bkeSiteAiRun"><i class="bi bi-send"></i> 변경안 만들기</button>
             <span class="bke-siteai__status" id="bkeSiteAiStatus" aria-live="polite"></span>

@@ -97,6 +97,24 @@ class AiAssetService
     }
 
     /**
+     * 고른 이미지 자료 — 준 순서대로, 없거나 이미지가 아닌 id 는 빠진다.
+     *
+     * @param list<int> $assetIds
+     * @return list<array{asset_id:int,title:string,name:string,mime_type:string,width:?int,height:?int,size:int,created_at:?string}>
+     */
+    public function findImages(int $domainId, array $assetIds): array
+    {
+        $images = [];
+        foreach (array_unique($assetIds) as $assetId) {
+            $asset = $assetId > 0 ? $this->assets->find($domainId, $assetId) : null;
+            if ($asset !== null && ($asset['kind'] ?? '') === 'image') {
+                $images[] = $this->imageEntry($asset);
+            }
+        }
+        return $images;
+    }
+
+    /**
      * 이미지 바이트를 자산으로 들인다 — HTTP 파일 업로드가 아닌 경로(외부 편집 앱의 원시 본문 업로드)용.
      *
      * 관리자 업로드(upload)와 같은 규칙: 이미지 확장자 허용 목록, 실제 형식(finfo)과 확장자 일치, 이미지로 읽히는지,
