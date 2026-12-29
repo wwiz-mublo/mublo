@@ -47,6 +47,11 @@ class MemberStatsWidget extends AbstractDashboardWidget
         return 2;
     }
 
+    public function assets(): array
+    {
+        return self::chartAssets();
+    }
+
     public function render(): string
     {
         $domainId = $this->getDomainId();
@@ -56,25 +61,52 @@ class MemberStatsWidget extends AbstractDashboardWidget
         $todayCount = $this->countByDate(date('Y-m-d'));
         $monthCount = $this->countSinceDate(date('Y-m-01'));
 
-        $items = [
+        $html = self::statCards([
             ['label' => '전체 회원', 'value' => number_format($totalMembers), 'icon' => 'bi-people-fill', 'pastel' => 'pastel-icon-blue'],
             ['label' => '오늘 가입', 'value' => number_format($todayCount), 'icon' => 'bi-person-plus-fill', 'pastel' => 'pastel-icon-green'],
             ['label' => '이번 달 가입', 'value' => number_format($monthCount), 'icon' => 'bi-calendar-check', 'pastel' => 'pastel-icon-sky'],
-        ];
+        ]);
 
-        $html = '<div class="d-flex flex-column gap-3">';
-        foreach ($items as $item) {
-            $html .= '<div class="d-flex align-items-center gap-3 rounded-3 p-3 border border-light-subtle">';
-            $html .= '<div class="' . $item['pastel'] . ' rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width:40px;height:40px"><i class="bi ' . $item['icon'] . '" style="font-size:16px"></i></div>';
-            $html .= '<div class="flex-grow-1">';
-            $html .= '<div class="text-muted" style="font-size:12px">' . $item['label'] . '</div>';
-            $html .= '<div class="fw-bold" style="font-size:1.25rem;line-height:1.2">' . $item['value'] . '</div>';
-            $html .= '</div>';
-            $html .= '</div>';
-        }
-        $html .= '</div>';
+        $days = self::recentDays();
+        $counts = $this->countPerDay(array_key_first($days));
+        $data = array_map(static fn(string $date): int => $counts[$date] ?? 0, array_keys($days));
+
+        $html .= '<div class="d-flex align-items-center mt-3 mb-1">'
+            . '<span class="text-muted" style="font-size:12px">최근 7일 가입</span></div>';
+        $html .= self::chartCanvas([
+            'type' => 'bar',
+            'labels' => array_values($days),
+            'legend' => false,
+            'datasets' => [['label' => '가입', 'data' => $data, 'color' => '#10b981']],
+        ], '최근 7일 일별 가입 회원 수');
 
         return $html;
+    }
+
+    /**
+     * $since 부터 오늘까지 날짜별 가입 수. 가입이 없는 날은 빠진다(호출자가 0 으로 채움).
+     *
+     * @return array<string, int>
+     */
+    private function countPerDay(string $since): array
+    {
+        try {
+            $sql = 'SELECT DATE(created_at) AS d, COUNT(*) AS n FROM members WHERE created_at >= ?';
+            $params = [$since];
+            if ($domainId = $this->getDomainId()) {
+                $sql .= ' AND domain_id = ?';
+                $params[] = $domainId;
+            }
+            $rows = $this->memberRepository()->getDb()->select($sql . ' GROUP BY DATE(created_at)', $params);
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[(string) $row['d']] = (int) $row['n'];
+        }
+        return $counts;
     }
 
     private function countByDate(string $date): int
