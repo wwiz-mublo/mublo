@@ -50,6 +50,7 @@ final class SiteEditorController
     {
         return $this->run($request, $context, SiteEditProtocol::SCOPE_READ, function (int $domainId, SiteEditorClientIdentity $identity): array {
             $tools = $this->engine->availableTools($domainId, $this->actor());
+            $catalog = $this->engine->toolCatalog();
             return [
                 'protocol_version' => SiteEditProtocol::VERSION,
                 'client_id' => $identity->clientId,
@@ -57,7 +58,7 @@ final class SiteEditorController
                 'max_operations' => SiteEditProtocol::MAX_OPERATIONS,
                 'preview' => ['query' => SitePreviewSubscriber::QUERY, 'ttl_minutes' => SiteEditEngine::PREVIEW_TTL_MINUTES],
                 'tools' => array_map(
-                    static fn (string $tool, array $options): array => ['tool' => $tool] + SiteEditProtocol::TOOLS[$tool] + ['options' => $options],
+                    static fn (string $tool, array $options): array => ['tool' => $tool] + $catalog[$tool] + ['options' => $options],
                     array_keys($tools),
                     array_values($tools)
                 ),

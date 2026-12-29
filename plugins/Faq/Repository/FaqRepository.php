@@ -18,6 +18,11 @@ class FaqRepository
         $this->db = $db;
     }
 
+    public function getDb(): Database
+    {
+        return $this->db;
+    }
+
     // ─────────────────────────────────────────
     // 카테고리 조회
     // ─────────────────────────────────────────

@@ -6,6 +6,7 @@ namespace Mublo\Service\SiteEditor;
 use Mublo\Contract\SiteEditor\SiteEditContext;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
 use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorToolCatalogInterface;
 use Mublo\Contract\SiteEditor\SiteEditorToolOptionsInterface;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
@@ -99,6 +100,35 @@ final class SiteEditHandlerRegistry
         return $available;
     }
 
+    /**
+     * 프로토콜이 아는 도구 전부 — 코어 카탈로그 뒤에 패키지·플러그인 handler 가 알린 도구.
+     *
+     * 코어 이름과 겹치거나 형식이 틀린 항목은 버린다(설치된 확장이 코어 도구 설명을 바꿀 수 없다).
+     *
+     * @return array<string, array{group:string,target:string,input:string,summary:string}>
+     */
+    public function catalog(): array
+    {
+        $catalog = SiteEditProtocol::TOOLS;
+        foreach ($this->registered(SiteEditorOperationHandlerInterface::class) as $handler) {
+            if (!$handler instanceof SiteEditorToolCatalogInterface) {
+                continue;
+            }
+            foreach ($handler->toolCatalog() as $tool => $info) {
+                if (isset($catalog[$tool]) || !self::validEntry($tool, $info)) {
+                    continue;
+                }
+                $catalog[$tool] = [
+                    'group' => $info['group'],
+                    'target' => $info['target'],
+                    'input' => $info['input'],
+                    'summary' => $info['summary'],
+                ];
+            }
+        }
+        return $catalog;
+    }
+
     /** @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException */
     public function restoreHandlerFor(string $resourceType, string $resourceId): SiteEditorResourceRestoreHandlerInterface
     {
@@ -116,6 +146,19 @@ final class SiteEditHandlerRegistry
             );
         }
         return $found[0];
+    }
+
+    private static function validEntry(mixed $tool, mixed $info): bool
+    {
+        if (!is_string($tool) || preg_match('/^[a-z][a-z0-9_]{0,39}\.[a-z][a-z0-9_]{0,39}$/D', $tool) !== 1 || !is_array($info)) {
+            return false;
+        }
+        foreach (['group', 'target', 'input', 'summary'] as $key) {
+            if (!is_string($info[$key] ?? null) || trim($info[$key]) === '' || mb_strlen($info[$key]) > 400) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @return list<SiteEditorOperationHandlerInterface> */

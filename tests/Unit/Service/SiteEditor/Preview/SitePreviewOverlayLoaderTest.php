@@ -4,6 +4,9 @@ declare(strict_types=1);
 namespace Tests\Unit\Service\SiteEditor\Preview;
 
 use Mublo\Contract\Block\BlockRowSnapshot;
+use Mublo\Contract\SiteEditor\SiteEditorPreviewOverlayInterface;
+use Mublo\Core\Result\Result;
+use Mublo\Service\Block\BlockRenderService;
 use Mublo\Core\Context\Context;
 use Mublo\Core\Http\Request;
 use Mublo\Core\Registry\ContractRegistry;
@@ -183,6 +186,96 @@ final class SitePreviewOverlayLoaderTest extends TestCase
         $this->assertNotSame([], $errors, '게시판 기능이 없으면 게시판 미리보기를 할 수 없다');
         $this->assertNull($this->themeOverlay->snapshot(self::DOMAIN), '먼저 등록한 설정 overlay 도 지운다');
         $this->assertSame($live, $context->getDomainInfo());
+    }
+
+    public function testExtensionOverlaysGetOnlyTheirResourcesAndBlockCacheIsBypassed(): void
+    {
+        $faq = $this->extensionOverlay(['faq_item'], true);
+        $other = $this->extensionOverlay(['popup'], true);
+        $contracts = new ContractRegistry();
+        $contracts->register(SiteEditorPreviewOverlayInterface::class, 'faq', $faq);
+        $contracts->register(SiteEditorPreviewOverlayInterface::class, 'popup', $other);
+        $renderer = $this->createMock(BlockRenderService::class);
+        $renderer->expects($this->once())->method('bypassCacheForRequest');
+        $state = ['resources' => [
+            'faq_item:4' => ['resource_type' => 'faq_item', 'created' => false, 'after' => ['question' => 'Q']],
+            'config:site' => ['resource_type' => 'config', 'created' => false, 'after' => ['values' => ['site_title' => 'x']]],
+        ]];
+
+        $this->assertSame([], $this->loaderWith($contracts, $renderer)->load(self::DOMAIN, $state, $this->context('/faq')));
+
+        $this->assertSame([['faq_item:4']], $faq->loaded);
+        $this->assertSame([], $other->loaded, '맡은 자원이 없는 확장은 부르지 않는다(운영 데이터를 그대로 읽는다)');
+    }
+
+    public function testFailingExtensionOverlayClearsEveryOverlayAndKeepsTheCache(): void
+    {
+        $faq = $this->extensionOverlay(['faq_item'], true);
+        $broken = $this->extensionOverlay(['popup'], false);
+        $contracts = new ContractRegistry();
+        $contracts->register(SiteEditorPreviewOverlayInterface::class, 'faq', $faq);
+        $contracts->register(SiteEditorPreviewOverlayInterface::class, 'popup', $broken);
+        $renderer = $this->createMock(BlockRenderService::class);
+        $renderer->expects($this->never())->method('bypassCacheForRequest');
+        $state = ['resources' => [
+            'faq_item:4' => ['resource_type' => 'faq_item', 'created' => false, 'after' => ['question' => 'Q']],
+            'popup:1' => ['resource_type' => 'popup', 'created' => true, 'after' => []],
+        ]];
+
+        $errors = $this->loaderWith($contracts, $renderer)->load(self::DOMAIN, $state, $this->context('/'));
+
+        $this->assertSame(['팝업 미리보기 실패'], $errors);
+        $this->assertSame(1, $faq->cleared, '먼저 채운 확장 overlay 도 지운다');
+    }
+
+    /** @param list<string> $types */
+    private function extensionOverlay(array $types, bool $ok): SiteEditorPreviewOverlayInterface
+    {
+        return new class ($types, $ok) implements SiteEditorPreviewOverlayInterface {
+            /** @var list<list<string>> */
+            public array $loaded = [];
+            public int $cleared = 0;
+
+            /** @param list<string> $types */
+            public function __construct(private array $types, private bool $ok)
+            {
+            }
+
+            public function resourceTypes(): array
+            {
+                return $this->types;
+            }
+
+            public function load(int $domainId, array $resources): Result
+            {
+                $this->loaded[] = array_keys($resources);
+                return $this->ok ? Result::success() : Result::failure('팝업 미리보기 실패');
+            }
+
+            public function clear(): void
+            {
+                $this->cleared++;
+            }
+        };
+    }
+
+    private function loaderWith(ContractRegistry $contracts, BlockRenderService $renderer): SitePreviewOverlayLoader
+    {
+        return new SitePreviewOverlayLoader(
+            $this->blockOverlay,
+            $this->menuOverlay,
+            $this->themeOverlay,
+            $this->boardOverlay,
+            new BoardGroupReadOverlay(),
+            $this->site->blocks,
+            $this->site->menus,
+            $contracts,
+            static function (): void {
+            },
+            $this->pageOverlay,
+            $this->site->pages,
+            $renderer
+        );
     }
 
     /** @param list<array<string,mixed>> $operations @return array<string,mixed> */

@@ -78,6 +78,8 @@ class BlockRenderService
      * 디버그 모드 여부
      */
     private bool $isDebug;
+    /** 이번 요청 동안 캐시를 읽지도 쓰지도 않는다(사이트 편집 미리보기). */
+    private bool $cacheBypassed = false;
 
     public function __construct(
         BlockRowRepository $rowRepository,
@@ -160,6 +162,7 @@ class BlockRenderService
         bool $useCache = true,
         bool $isMainScreen = false
     ): string {
+        $useCache = $useCache && !$this->cacheBypassed;
         $overlayRows = $this->readOverlay?->positionRows(
             $domainId,
             $position,
@@ -268,8 +271,20 @@ HTML;
      * @param bool $useCache 캐시 사용 여부
      * @return string 렌더링된 HTML
      */
+    /**
+     * 이번 요청 동안 블록 캐시를 쓰지 않는다.
+     *
+     * 사이트 편집 미리보기는 바뀐 행만 덧씌운다. 바뀌지 않은 행도 게시판·FAQ 같은 미리보기 데이터를
+     * 읽어 그려야 하므로 캐시된 운영 HTML 을 쓰면 안 된다.
+     */
+    public function bypassCacheForRequest(): void
+    {
+        $this->cacheBypassed = true;
+    }
+
     public function renderPage(int $pageId, bool $useCache = true): string
     {
+        $useCache = $useCache && !$this->cacheBypassed;
         $overlayRows = $this->readOverlay?->pageRows($pageId);
         if ($overlayRows !== null) {
             return $this->renderSnapshotRows($overlayRows);
@@ -326,6 +341,7 @@ HTML;
      */
     public function renderRow(BlockRow $row, bool $useCache = true): string
     {
+        $useCache = $useCache && !$this->cacheBypassed;
         if (!$row->isActive()) {
             return '';
         }

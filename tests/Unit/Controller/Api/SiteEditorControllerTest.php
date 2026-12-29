@@ -20,6 +20,7 @@ use Mublo\Service\SiteEditor\SiteEditProtocol;
 use Mublo\Service\SiteEditor\SiteSnapshotBuilder;
 use Mublo\Contract\SiteEditor\ListItemsContentSchema;
 use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
+use Mublo\Contract\SiteEditor\SiteEditorSnapshotSectionInterface;
 use Mublo\Core\Block\BlockRegistry;
 use Mublo\Enum\Block\BlockContentKind;
 use PHPUnit\Framework\TestCase;
@@ -100,10 +101,39 @@ final class SiteEditorControllerTest extends TestCase
         self::assertArrayHasKey('business_number', $snapshot['site']['company']);
         self::assertSame(['meta_title', 'meta_description', 'meta_keywords', 'sns_channels'], array_keys($snapshot['site']['seo']));
         self::assertNull($snapshot['boards']);
+        self::assertEquals(new \stdClass(), $snapshot['extensions'], '확장 요약이 없으면 빈 객체(JSON {})');
         $top = array_values(array_filter($snapshot['blocks']['slots'], static fn (array $s): bool => $s['slot'] === ['position' => 'index']));
         self::assertSame('상단 소개', $top[0]['rows'][0]['admin_title']);
         self::assertSame('html', $top[0]['rows'][0]['columns'][0]['content_type']);
         self::assertTrue($top[0]['rows'][0]['columns'][0]['editable']);
+    }
+
+    public function testExtensionSnapshotSectionsAreKeyedSortedAndIsolated(): void
+    {
+        $this->authenticate(self::DOMAIN, [SiteEditProtocol::SCOPE_READ]);
+        $section = static fn (string $key, \Closure $data): SiteEditorSnapshotSectionInterface => new class ($key, $data) implements SiteEditorSnapshotSectionInterface {
+            public function __construct(private string $key, private \Closure $data)
+            {
+            }
+
+            public function key(): string
+            {
+                return $this->key;
+            }
+
+            public function snapshot(int $domainId): array
+            {
+                return ($this->data)($domainId);
+            }
+        };
+        $this->contracts->register(SiteEditorSnapshotSectionInterface::class, 'z', $section('popup', static fn (int $d): array => ['domain' => $d]));
+        $this->contracts->register(SiteEditorSnapshotSectionInterface::class, 'a', $section('faq', static fn (): array => ['categories' => []]));
+        $this->contracts->register(SiteEditorSnapshotSectionInterface::class, 'broken', $section('broken', static fn (): array => throw new \RuntimeException('db down')));
+        $this->contracts->register(SiteEditorSnapshotSectionInterface::class, 'bad', $section('Bad Key', static fn (): array => []));
+
+        $snapshot = self::data($this->controller()->snapshot(...$this->request('GET')));
+
+        self::assertSame(['faq' => ['categories' => []], 'popup' => ['domain' => self::DOMAIN]], $snapshot['extensions'], '한 확장의 실패는 요약 전체를 막지 않는다');
     }
 
     public function testFullLifecycleThroughTheHttpBoundary(): void
