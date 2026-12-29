@@ -101,6 +101,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `seo.update` | `{}` | `{meta_title?, meta_description?, meta_keywords?, sns_channels?}` — 검색 결과·공유 미리보기 정보. 태그·줄바꿈 없는 글(제목 100자, 설명·키워드 300자). `sns_channels` 는 `[{type, url}]` 목록 전체를 바꾸고(최대 20개, 빈 목록은 모두 지움), `type` 은 `tool_options`, `url` 은 http(s) 주소만. 분석·추적 코드, 스크립트, 소유 확인 코드, robots.txt 는 다루지 않는다 |
 | `site.images` | `{}` | `{logo_pc?, logo_mobile?, favicon?, app_icon?, og_image?}` — 값은 `{"asset_id": 자료ID}`(`assets` 의 이미지) 또는 `null`(비움). 아래 [사이트 이미지](#사이트-이미지) |
 | `theme.apply` | `{}` | `{frame?, index?, member?, auth?, mypage?, policy?, search?}` |
+| `frame.update` | `{part: "header"\|"footer"}` | `{html_draft: {request, html, css}}` — 헤더·푸터 전체를 바꾸고 바로 게시한다. 아래 [헤더·푸터](#헤더푸터) |
+| `frame.revert` | `{part: "header"\|"footer"}` | `{}` — 파일 스킨으로 되돌린다. 편집 내용은 관리자 편집기에 초안으로 남는다 |
 | `board_group.add` | `{}` | `{group_slug, group_name}` |
 | `board.add` | `{group: 그룹ID}` | `{board_slug, board_name, 설정?}` |
 | `board.update` | `{board: 게시판ID}` | `{board_name?, board_description?, group_id?, list_level?, read_level?, write_level?, …, board_skin?, per_page?, use_comment?, is_active?}` |
@@ -183,11 +185,25 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 - 없는 자료는 `TARGET_NOT_FOUND`(`resource_id: asset:{id}`), 이미지가 아니거나 너무 크면 `OPERATION_INVALID`.
 - 같은 묶음 안의 `seo.update` 와 함께 되돌린다(둘 다 `config:seo` 자원).
 
+### 헤더·푸터
+
+`frame.update` 는 관리자 **블록 에디터 → 헤더/푸터 편집**과 같은 저장소에 쓴다. 적용하면 초안과 게시본이 같은 내용이 되어, 편집기를 열면 그대로 보인다.
+
+- 고칠 때는 `snapshot.frames.{part}.html`·`css` 를 받아 고친 **전체**를 보낸다(부분 패치는 없다). `source: "skin"` 이면 `html` 은 지금 프레임 스킨의 시드(편집 출발점)이고 `css` 는 비어 있다.
+- 템플릿 토큰 `{{이름}}` 은 `snapshot.frames.tokens` 의 것만 쓴다. `kind: "slot"`(메뉴·로그인 영역 등 HTML 조각)은 따로 선 텍스트로, `kind: "variable"`(사이트 이름·회사 정보 등)은 텍스트나 `alt`·`title`·`aria-label`·`placeholder`·`href` 속성 안에서만. 이미지 `src` 는 `/storage/` 경로나 `{{logo_url}}`·`{{logo_mobile_url}}` 만.
+- 헤더는 `<button id="mubloPanelToggle">` 와 `{{mobile_panel}}` 이 한 쌍으로, 푸터는 `{{theme_switch}}` 가 꼭 있어야 한다. 어기거나 없는 토큰을 쓰면 `CONTENT_REJECTED` 이고 메시지에 사유를 모두 적는다.
+- 서버는 관리자 프레임 AI 와 같은 정화를 거친다. 스크립트·이벤트 속성·폼 요소는 빠지고, CSS 는 `.mublo-frame-{part}` 안으로 제한되어 범위 밖 선택자는 버린다(`warnings`). 반응형 검사 오류도 `warnings` 로 알린다.
+- 스크립트는 다루지 않는다. 게시본에 운영자가 넣은 JS 가 있으면 그대로 두고 `warnings` 로 확인을 권한다(`snapshot.frames.{part}.has_js`).
+- 운영자가 편집기에 저장만 하고 게시하지 않은 초안이 있으면(`has_unpublished_draft`) 적용할 때 그 초안이 새 내용으로 바뀐다. 미리보기 `warnings` 로 알리고, 묶음을 되돌리면 초안도 돌아온다.
+- 패키지가 자체 프레임을 쓰는 화면(쇼핑몰 등 `theme_config.frame_overrides`)에서는 바뀐 헤더·푸터가 보이지 않을 수 있다 — `warnings` 로 알린다.
+- 되돌리면 적용 전 행(초안 포함)과 게시 상태로 돌아간다. 적용 뒤 운영자가 편집기에서 **게시**했으면 거절하고, 초안만 저장했으면 그 초안은 남기고 되돌린다.
+- 결과는 `{part, source: "override"|"skin"}`. 자원은 `frame:header`·`frame:footer` 다.
+
 ### 막혀 있는 것
 
 - include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
 - 시스템 메뉴(`system: true`)는 트리에서 뺄 수 없고, 확장이 관리하는 메뉴(`locked: true`)와 함께 이름·표시 여부만 바꾼다.
-- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 게시판·블록 페이지·FAQ·팝업·배너 삭제, 기존 배너의 이미지 변경, 페이지 주소 변경은 도구에 없다. FAQ·팝업·배너는 `is_active: false`(팝업·배너는 `end_date` 도) 로 끈다.
+- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터의 스크립트, 게시판·블록 페이지·FAQ·팝업·배너 삭제, 기존 배너의 이미지 변경, 페이지 주소 변경은 도구에 없다. FAQ·팝업·배너는 `is_active: false`(팝업·배너는 `end_date` 도) 로 끈다.
 - 분석·추적 코드(GA·GTM 등), 사이트 소유 확인 코드, 사용자 스크립트, robots.txt 는 관리자 화면에서만 고친다.
 
 ## 스냅샷
@@ -200,6 +216,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 | `site.config`, `site.company`, `site.seo`, `site.theme` | `site.update`·`company.update`·`seo.update`·`theme.apply` 가 고치는 값만 |
 | `site.images` | `{logo_pc, logo_mobile, favicon, app_icon, og_image}` — 지금 쓰는 이미지 주소, 없으면 `null` |
 | `assets` | 이미지 자료 최근 50개(`GET assets` 와 같은 모양). `site.images` 의 `asset_id` 는 여기서 고른다 |
+| `frames` | `{header, footer, tokens}`. 파트마다 `{source: "override"\|"skin", skin, html, css, has_js, has_unpublished_draft, chars}` — 게시본이 있으면 그 원문, 없으면 지금 프레임 스킨의 시드. 스크립트 본문은 싣지 않는다. `tokens[]` 는 `{name, kind: "variable"\|"slot", label, source}` |
 | `blocks.positions` | 쓸 수 있는 위치 이름 |
 | `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
 | `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`, `is_active`, `settings` — page.update 로 고칠 수 있는 값)와 그 행 |
@@ -229,6 +246,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 - FAQ 를 고친 묶음은 `/faq` 와 FAQ 블록에서 볼 수 있다.
 - 배너를 고치거나 만든 묶음은 그 배너를 쓰는 배너 블록에서 보인다. 미리보기에서 새 배너의 ID 는 임시 값이 아니라 그 묶음의 배너 칸 `items` 가 가리키는 값이다(적용하면 새 ID 를 받는다).
 - 로고·파비콘·공유 이미지를 바꾼 묶음은 모든 화면에서 보인다(파비콘은 브라우저가 캐시해 늦게 바뀔 수 있다).
+- 헤더·푸터를 바꾼 묶음은 모든 화면에서 보인다(자체 프레임을 쓰는 패키지 화면은 빼고).
 - 팝업을 고친 묶음은 메인 화면(`/`)에서 보인다. 브라우저에서 그 팝업을 “안 보기”로 닫았다면 미리보기에서도 안 보일 수 있다.
 - 미리보기는 다시 부를 수 있다(새 토큰, 그 시점 기준으로 다시 계산).
 

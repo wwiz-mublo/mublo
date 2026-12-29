@@ -24,6 +24,11 @@ final class SiteEditPromptBuilder
     /** 칸 HTML 을 이 길이씩 줄여 가며 상한에 맞춘다. 0 이면 내용 없이 구조만. */
     private const HTML_LIMITS = [4000, 1500, 600, 0];
     private const MAIN_ONLY_MENU = '__index__';
+    /**
+     * 웹 AI 편집 창에는 아직 내지 않는 도구 — 헤더·푸터 원문을 함께 보내야 고칠 수 있어 프롬프트 예산에 따로 맞춰야 한다.
+     * 외부 앱은 스냅샷 frames 를 받아 직접 쓴다.
+     */
+    private const APP_ONLY_TOOLS = ['frame.update', 'frame.revert'];
 
     /**
      * @param array<string, mixed> $snapshot SiteSnapshotBuilder::build() 결과
@@ -38,7 +43,7 @@ final class SiteEditPromptBuilder
             throw new \InvalidArgumentException('요청은 1자 이상 ' . number_format(self::MAX_REQUEST_LENGTH) . '자 이하로 적어 주세요.');
         }
         $tools = is_array($snapshot['tools'] ?? null) ? $snapshot['tools'] : [];
-        $tools = array_intersect_key($tools, $catalog);
+        $tools = array_diff_key(array_intersect_key($tools, $catalog), array_flip(self::APP_ONLY_TOOLS));
         $system = $this->system($tools, $catalog);
         foreach (self::HTML_LIMITS as $limit) {
             $user = $this->user($snapshot, $request, $focus, $limit);

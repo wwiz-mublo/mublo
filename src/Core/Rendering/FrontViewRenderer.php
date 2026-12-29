@@ -131,6 +131,11 @@ class FrontViewRenderer implements ViewRendererInterface
      */
     protected int $frameDomainId = 1;
 
+    /**
+     * 사이트 편집 미리보기 — 등록된 파트는 운영 게시본 대신 변경안 값으로 그린다.
+     */
+    protected ?\Mublo\Service\Frame\FrameReadOverlay $frameReadOverlay = null;
+
     public function __construct(
         LayoutManager $layoutManager,
         AuthService $authService,
@@ -142,8 +147,10 @@ class FrontViewRenderer implements ViewRendererInterface
         CategoryProviderRegistry $categoryRegistry,
         ?MemberNotificationService $notificationService = null,
         protected ?DomainFrameOverrideRepository $frameOverrideRepository = null,
-        ?FrontViewRuntime $frontViewRuntime = null
+        ?FrontViewRuntime $frontViewRuntime = null,
+        ?\Mublo\Service\Frame\FrameReadOverlay $frameReadOverlay = null
     ) {
+        $this->frameReadOverlay = $frameReadOverlay;
         $this->layoutManager = $layoutManager;
         $this->authService = $authService;
         $this->menuService = $menuService;
@@ -880,6 +887,15 @@ class FrontViewRenderer implements ViewRendererInterface
         $parts = DomainFrameService::publishedParts($themeConfig);
 
         $overrides = [];
+        foreach (DomainFrameService::PARTS as $part) {
+            if ($this->frameReadOverlay?->has($this->frameDomainId, $part)) {
+                $preview = $this->frameReadOverlay->get($this->frameDomainId, $part);
+                if ($preview !== null && trim($preview['html']) !== '') {
+                    $overrides[$part] = $preview;
+                }
+                $parts = array_values(array_diff($parts, [$part]));
+            }
+        }
         foreach ($parts as $part) {
             try {
                 $row = $this->frameOverrideRepository->findPublished($this->frameDomainId, $part);

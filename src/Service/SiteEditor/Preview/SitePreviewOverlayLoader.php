@@ -26,6 +26,8 @@ use Mublo\Entity\Block\BlockPage;
 use Mublo\Enum\Block\BlockPosition;
 use Mublo\Service\Block\BlockPageReadOverlay;
 use Mublo\Service\Block\BlockRenderService;
+use Mublo\Service\Frame\DomainFrameService;
+use Mublo\Service\Frame\FrameReadOverlay;
 
 /**
  * 변경 묶음의 미리보기 최종 상태를 이번 요청의 read overlay 로 등록한다 — 운영 DB 는 건드리지 않는다.
@@ -60,7 +62,9 @@ final class SitePreviewOverlayLoader
         // 없으면 블록 페이지 미리보기를 하지 않는다(페이지를 바꾼 묶음은 미리보기 실패로 알린다).
         private readonly ?BlockPageReadOverlay $pageOverlay = null,
         private readonly ?BlockPageMutationInterface $pages = null,
-        private readonly ?BlockRenderService $renderer = null
+        private readonly ?BlockRenderService $renderer = null,
+        // 없으면 헤더·푸터를 바꾼 묶음은 미리보기 실패로 알린다.
+        private readonly ?FrameReadOverlay $frames = null
     ) {
     }
 
@@ -83,6 +87,7 @@ final class SitePreviewOverlayLoader
                 ...$this->loadBlocks($domainId, $resources, $context, $pageIds),
                 ...$this->loadMenu($domainId, $resources),
                 ...$this->loadBoards($domainId, $resources),
+                ...$this->loadFrames($domainId, $resources),
                 ...$this->loadExtensions($domainId, $resources),
             ];
         } catch (\Throwable $e) {
@@ -109,6 +114,7 @@ final class SitePreviewOverlayLoader
         $this->boards->clear();
         $this->groups->clear();
         $this->pageOverlay?->clear();
+        $this->frames?->clear();
         foreach ($this->loadedExtensions as $overlay) {
             $overlay->clear();
         }
@@ -214,6 +220,36 @@ final class SitePreviewOverlayLoader
         )));
         if ($errors === []) {
             ($this->reapplyContext)($context);
+        }
+        return $errors;
+    }
+
+    /**
+     * 헤더·푸터(frame:header·frame:footer) — 게시 상태면 변경안의 게시본을, 아니면 파일 스킨을 그리게 한다.
+     *
+     * @param array<string, mixed> $resources
+     * @return list<string>
+     */
+    private function loadFrames(int $domainId, array $resources): array
+    {
+        $errors = [];
+        foreach ($resources as $id => $resource) {
+            if (!is_array($resource) || ($resource['resource_type'] ?? null) !== 'frame') {
+                continue;
+            }
+            $part = substr((string) $id, strlen('frame:'));
+            if (!in_array($part, DomainFrameService::PARTS, true)) {
+                $errors[] = "헤더·푸터 미리보기 자원이 올바르지 않습니다: {$id}";
+                continue;
+            }
+            if ($this->frames === null) {
+                $errors[] = '이 사이트는 헤더·푸터 미리보기를 지원하지 않습니다.';
+                break;
+            }
+            $after = $resource['after'] ?? null;
+            $this->frames->replace($domainId, $part, is_array($after) && ($after['status'] ?? null) === 'published'
+                ? ['html' => (string) ($after['html'] ?? ''), 'css' => (string) ($after['css'] ?? ''), 'js' => (string) ($after['js'] ?? '')]
+                : null);
         }
         return $errors;
     }

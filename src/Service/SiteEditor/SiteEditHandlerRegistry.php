@@ -11,6 +11,8 @@ use Mublo\Contract\SiteEditor\SiteEditorToolOptionsInterface;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Frame\FrameOperationHandler;
+use Mublo\Service\SiteEditor\Frame\FrameResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Page\PageOperationHandler;
@@ -21,7 +23,7 @@ use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
 /**
  * 도구 handler 와 자원 복원 handler 를 찾는다.
  *
- * 코어 도구(block.*·page.*·menu.*·site.update·company.update·seo.update·theme.apply)는 생성자로 받고, 패키지·플러그인 도구는 ContractRegistry 의
+ * 코어 도구(block.*·page.*·menu.*·site.update·company.update·seo.update·theme.apply·frame.*)는 생성자로 받고, 패키지·플러그인 도구는 ContractRegistry 의
  * `register(SiteEditorOperationHandlerInterface::class, $key, $impl)` 로 받는다.
  * 같은 도구를 여러 handler 가 지원하면 priority() 가 큰 쪽이 맡고, 같으면 설치 구성 오류로 거절한다.
  */
@@ -41,10 +43,18 @@ final class SiteEditHandlerRegistry
         SiteConfigResourceRestoreHandler $siteConfigRestoreHandler,
         PageOperationHandler $pageHandler,
         PageResourceRestoreHandler $pageRestoreHandler,
-        private readonly ?ContractRegistry $registry = null
+        private readonly ?ContractRegistry $registry = null,
+        ?FrameOperationHandler $frameHandler = null,
+        ?FrameResourceRestoreHandler $frameRestoreHandler = null
     ) {
         $this->coreHandlers = [$blockHandler, $pageHandler, $menuHandler, $siteConfigHandler];
         $this->coreRestoreHandlers = [$blockRestoreHandler, $pageRestoreHandler, $menuRestoreHandler, $siteConfigRestoreHandler];
+        if ($frameHandler !== null) {
+            $this->coreHandlers[] = $frameHandler;
+        }
+        if ($frameRestoreHandler !== null) {
+            $this->coreRestoreHandlers[] = $frameRestoreHandler;
+        }
     }
 
     /**

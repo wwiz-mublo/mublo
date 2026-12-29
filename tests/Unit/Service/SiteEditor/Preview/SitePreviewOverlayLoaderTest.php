@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Service\SiteEditor\Preview;
 
+use Mublo\Service\Frame\FrameReadOverlay;
+
 use Mublo\Contract\Block\BlockRowSnapshot;
 use Mublo\Contract\SiteEditor\SiteEditorPreviewOverlayInterface;
 use Mublo\Core\Result\Result;
@@ -149,6 +151,34 @@ final class SitePreviewOverlayLoaderTest extends TestCase
         $this->assertSame([$context], $this->reapplied, '설정을 덧씌운 뒤 Context 를 다시 계산한다');
     }
 
+    public function testFramesAreOverlaidAsPublishedOrSkin(): void
+    {
+        $this->site->frames->saveDraft(self::DOMAIN, 'footer', '<footer>운영</footer>');
+        $this->site->frames->publish(self::DOMAIN, 'footer');
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'frame.update', ['part' => 'header'], ['html_draft' => ['request' => 'x', 'html' => '<header>미리보기</header>', 'css' => '.h{}']]),
+            SiteEditHarness::op('op_02', 'frame.revert', ['part' => 'footer']),
+        ]);
+        $frames = new FrameReadOverlay();
+        $loader = $this->loaderWithFrames($frames);
+
+        $this->assertSame([], $loader->load(self::DOMAIN, $state, $this->context('/')));
+        $this->assertSame(['html' => '<header>미리보기</header>', 'css' => '.h{}', 'js' => ''], $frames->get(self::DOMAIN, 'header'));
+        $this->assertTrue($frames->has(self::DOMAIN, 'footer'));
+        $this->assertNull($frames->get(self::DOMAIN, 'footer'), '되돌린 파트는 파일 스킨');
+
+        $loader->clear();
+        $this->assertFalse($frames->has(self::DOMAIN, 'header'));
+    }
+
+    public function testFrameChangesFailPreviewWithoutFrameOverlay(): void
+    {
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'frame.revert', ['part' => 'header']),
+        ]);
+        $this->assertSame(['이 사이트는 헤더·푸터 미리보기를 지원하지 않습니다.'], $this->loader->load(self::DOMAIN, $state, $this->context('/')));
+    }
+
     public function testNewAndChangedPagesAreOverlaidWithTheirRows(): void
     {
         $live = $this->site->pages->seed(self::DOMAIN, 'event', '이벤트');
@@ -257,6 +287,26 @@ final class SitePreviewOverlayLoaderTest extends TestCase
                 $this->cleared++;
             }
         };
+    }
+
+    private function loaderWithFrames(FrameReadOverlay $frames): SitePreviewOverlayLoader
+    {
+        return new SitePreviewOverlayLoader(
+            $this->blockOverlay,
+            $this->menuOverlay,
+            $this->themeOverlay,
+            $this->boardOverlay,
+            new BoardGroupReadOverlay(),
+            $this->site->blocks,
+            $this->site->menus,
+            new ContractRegistry(),
+            static function (): void {
+            },
+            $this->pageOverlay,
+            $this->site->pages,
+            null,
+            $frames
+        );
     }
 
     private function loaderWith(ContractRegistry $contracts, BlockRenderService $renderer): SitePreviewOverlayLoader
