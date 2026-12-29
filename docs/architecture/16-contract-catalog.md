@@ -331,6 +331,7 @@ PayApp·TossPay는 도메인별 결제 설정만 소유하고 TestPay는 영속 
 | `Manual/ManualQueryInterface`(+`ManualBook`·`ManualPageNode`·`ManualPageDetail`) | 1:1 | Manual Plugin → 코어·Package |
 | `Promotion/PromotionQueryInterface` | 1:1 | Promotion Plugin → 블록·다른 Package 스킨 |
 | `Sitemap/SitemapUrlProviderInterface` | 1:N | Package/Plugin → 코어 `SitemapController` |
+| `Policy/PolicyFactProviderInterface`(+`PolicyFacts`·`PrivacyCollection`·`PrivacyLegalRetention`·`PrivacyProcessor`·`PrivacyThirdParty`) | 1:N | Package/Plugin → 코어 `PolicyDraftBuilder`(약관·처리방침 표준 초안) |
 | `Tracking/ConversionRecordedEvent`, `ConversionSourceTypes` | Event·상수 | 전환 기록 통지와 출처 타입 상수 ([26장](26-tracking.md)) |
 | `Tracking/ConversionStatusChangedEvent`, `CampaignKeyLabelsEvent`, `VisitorRefererLookupEvent` | Event | 기록된 전환의 상태 변경 통지, 캠페인 키 표시 이름·방문 유입경로 질의 ([26장](26-tracking.md)) |
 | `Notification/NotificationChannelTreeBuilderInterface`, `NotificationTemplateContextInterface`, `EmailTemplateProviderInterface` | 컨테이너 1:1 | 코어 → 알림 Plugin·Package |
@@ -358,6 +359,7 @@ PayApp·TossPay는 도메인별 결제 설정만 소유하고 TestPay는 영속 
 | Provisioning | `SiteProvisioningInterface` 외 6종 | 컨테이너 1:1 | Core·기능 소유 확장 | 시작 킷·설치 마법사 |
 | 조회 | `ManualQueryInterface`, `PromotionQueryInterface` | 1:1 | Manual, Promotion Plugin | 코어·Package 스킨 |
 | 사이트맵 | `SitemapUrlProviderInterface` | 1:N | Package/Plugin | 코어 `SitemapController` |
+| 약관 초안 | `PolicyFactProviderInterface` | 1:N | Board | 코어 `PolicyDraftBuilder` |
 
 ## Package 수준 Contract와의 관계
 
