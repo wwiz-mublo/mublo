@@ -314,6 +314,19 @@ class ServiceProvider
                 )
             );
 
+            // 사이트 편집이 만든 공개 사본(/storage/D{n}/site/ai/)은 로고·블록·배너가 함께 쓸 수 있어
+            // 블록 저장의 이미지 정리가 지우지 않는다(사본은 지우지 않는 정책).
+            $registry->register(
+                \Mublo\Contract\Block\BlockImageRetentionInterface::class,
+                'site_editor_ai_images',
+                fn() => new class implements \Mublo\Contract\Block\BlockImageRetentionInterface {
+                    public function isRetained(string $imageUrl): bool
+                    {
+                        return preg_match(\Mublo\Contract\SiteEditor\SiteImagePublisherInterface::PUBLIC_PATH_PATTERN, $imageUrl) === 1;
+                    }
+                }
+            );
+
             // 이메일 채널 역할 분담: 발송(전송로)은 코어 게이트웨이가 항상 담당하고,
             // 템플릿(내용물)은 EmailTemplateProviderInterface 공급자(예: EmailNotify)가 공급한다.
             // 과거에는 전용 플러그인이 게이트웨이까지 등록했으나, UI(채널 트리의 이메일

@@ -27,6 +27,7 @@ use Mublo\Plugin\Banner\Service\BannerService;
 use Mublo\Plugin\Banner\Service\BannerDataResetter;
 use Mublo\Plugin\Banner\Subscriber\BannerBlockCacheSubscriber;
 use Mublo\Plugin\Banner\SiteEditor\BannerPreviewOverlay;
+use Mublo\Contract\SiteEditor\SiteImagePublisherInterface;
 use Mublo\Plugin\Banner\SiteEditor\BannerSiteEditHandler;
 use Mublo\Plugin\Banner\SiteEditor\BannerSiteEditRestoreHandler;
 use Mublo\Plugin\Banner\SiteEditor\BannerSiteEditSnapshot;
@@ -146,7 +147,7 @@ class BannerProvider implements ExtensionProviderInterface, DataResettableInterf
             )
         );
 
-        // 사이트 편집 도구(banner.update)·되돌리기·스냅샷 요약·미리보기.
+        // 사이트 편집 도구(banner.add·banner.update)·되돌리기·스냅샷 요약·미리보기.
         // Closure = 지연 생성. 사이트 편집 요청이 아니면 만들어지지 않는다.
         $contracts = $container->get(ContractRegistry::class);
         $contracts->register(
@@ -154,7 +155,9 @@ class BannerProvider implements ExtensionProviderInterface, DataResettableInterf
             'banner',
             fn(): BannerSiteEditHandler => new BannerSiteEditHandler(
                 $container->get(BannerService::class),
-                $container->get(BannerRepository::class)
+                $container->get(BannerRepository::class),
+                // 코어 계약 — 없으면 banner.add 를 내놓지 않는다.
+                $container->has(SiteImagePublisherInterface::class) ? $container->get(SiteImagePublisherInterface::class) : null
             )
         );
         $contracts->register(

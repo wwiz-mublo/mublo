@@ -53,6 +53,21 @@ final class SiteImagePublisherTest extends TestCase
         $this->assertSame([], $out['warnings']);
     }
 
+    public function testContentImagesKeepTheirRatioUpTo1920Wide(): void
+    {
+        $this->asset(20, $this->png(3000, 1500));
+        $this->asset(21, $this->jpegWithExif(800, 600), 'jpg');
+
+        $wide = $this->publisher->publish(7, 20, SiteImagePublisherInterface::PROFILE_CONTENT);
+        $photo = $this->publisher->publish(7, 21, SiteImagePublisherInterface::PROFILE_CONTENT);
+
+        $this->assertSame([1920, 960], [$wide['width'], $wide['height']]);
+        $this->assertStringEndsWith('-content.png', $wide['url']);
+        $this->assertSame([800, 600, IMAGETYPE_JPEG], array_slice(getimagesize($this->file($photo['url'])), 0, 3), '작은 사진은 그대로 크기, jpg 유지');
+        $this->assertStringNotContainsString('Exif', (string) file_get_contents($this->file($photo['url'])));
+        $this->assertSame(1, preg_match(SiteImagePublisherInterface::PUBLIC_PATH_PATTERN, $wide['url']), '블록 이미지 정리가 지우지 않는 경로');
+    }
+
     public function testLogoGifIsCopiedAsIs(): void
     {
         $image = imagecreate(40, 20);

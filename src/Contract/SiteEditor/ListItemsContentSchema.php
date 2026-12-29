@@ -78,6 +78,11 @@ final class ListItemsContentSchema implements SiteEditorContentSchemaInterface
             throw new SiteEditorContentRejectedException("콘텐츠 타입 {$contentType} 은 아이템을 고르지 않습니다.");
         }
         $known = array_column($this->all($domainId), 'id');
+        if (array_diff(array_map('strval', $ids), $known) !== []) {
+            // 같은 변경안의 앞 작업이 막 만든 아이템(새 배너 등)은 처음 읽은 목록에 없다. 한 번 다시 읽는다.
+            unset($this->loaded[$domainId]);
+            $known = array_column($this->all($domainId), 'id');
+        }
         $normalized = [];
         foreach ($ids as $id) {
             $id = (string) $id;

@@ -39,7 +39,7 @@
         'menu.move': '메뉴 이동', 'menu.remove': '메뉴 빼기', 'site.update': '사이트 설정', 'company.update': '회사 정보', 'seo.update': '검색·SNS 정보', 'site.images': '로고·아이콘 이미지', 'theme.apply': '스킨',
         'board_group.add': '게시판 그룹 추가', 'board.add': '게시판 추가', 'board.update': '게시판 수정',
         'faq_category.add': 'FAQ 분류 추가', 'faq_category.update': 'FAQ 분류 수정', 'faq.add': 'FAQ 추가', 'faq.update': 'FAQ 수정',
-        'popup.add': '팝업 추가', 'popup.update': '팝업 수정', 'banner.update': '배너 수정',
+        'popup.add': '팝업 추가', 'popup.update': '팝업 수정', 'banner.add': '배너 추가', 'banner.update': '배너 수정',
     };
     const STATUS_LABELS = { validated: '검증됨', previewed: '미리보기', applied: '적용됨', restored: '되돌림', archived: '보관' };
 

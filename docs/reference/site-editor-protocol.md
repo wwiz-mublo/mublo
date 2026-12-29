@@ -110,7 +110,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `faq.update` | `{faq: 항목ID}` | `{question?, answer?, category_id?, sort_order?, is_active?}` — `answer` 는 새 답변 전체 |
 | `popup.add` | `{}` | `{title, content, link_url?, link_target?, position?, width?, height?, display_device?, start_date?, end_date?, hide_duration?, sort_order?, is_active?}` — 메인 화면(`/`) 팝업. 결과는 `{popup_id}`. `content` 는 `faq.add` 의 `answer` 와 같은 규칙으로 정화한다. `link_url` 은 관리자 화면과 같은 규칙(http(s)·mailto·tel·`/` 경로, 스킴 없는 주소는 https), `position` 은 `center`·`top-left`·`top-right`·`bottom-left`·`bottom-right`, `display_device` 는 `all`·`pc`·`mo`, 날짜는 `YYYY-MM-DD` 또는 `null`(기한 없음), `width` 100~2000, `height` 0(자동)~2000, `hide_duration`(“안 보기” 시간) 0~8760. 빠진 값은 관리자 새 팝업과 같은 기본값 |
 | `popup.update` | `{popup: 팝업ID}` | popup.add 값 중 고칠 것 — `content` 는 새 내용 전체 |
-| `banner.update` | `{banner: 배너ID}` | `{title?, link_url?, link_target?, sort_order?, is_active?, start_date?, end_date?}` — 배너 이미지·패키지 확장 값(`extras`)은 바꾸지 않는다. 링크·날짜 규칙은 `popup.add` 와 같다. 새 배너(이미지 필요)는 도구에 없다 |
+| `banner.add` | `{}` | `{title, asset_id, mobile_asset_id?, link_url?, link_target?, sort_order?, is_active?, start_date?, end_date?}` — 결과는 `{banner_id}`. 이미지는 `assets` 의 이미지로, 서버가 본문용 공개 사본(가로 1920px 이하)을 만든다. 모바일 이미지를 빼면 PC 이미지를 쓴다. 배너 블록에 보이려면 같은 변경안에서 그 칸 `items` 에 `{"$ref": "op_01.result.banner_id"}` 를 넣는다. 되돌리면 배너를 지운다 |
+| `banner.update` | `{banner: 배너ID}` | `{title?, link_url?, link_target?, sort_order?, is_active?, start_date?, end_date?}` — 배너 이미지·패키지 확장 값(`extras`)은 바꾸지 않는다. 링크·날짜 규칙은 `popup.add` 와 같다 |
 
 **블록 자리(slot)** — `{"position": "index"}`, `{"position": "left", "menu": "community"}`, `{"page_id": 12}`.
 `menu` 가 `__index__` 이면 메인 화면 전용 자리다. `index`(메인 화면 본문)는 메뉴 범위가 없어 `menu` 를 주어도 버린다. 위치 이름은 `snapshot.blocks.positions` 에 있다.
@@ -131,6 +132,18 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 - HTML 칸: `{"content_type": "html", "html_draft": {"request": "무엇을 만들었는지", "html": "...", "css": "..."}, "width": 50}`.
   서버가 스크립트·위험 속성을 걸러 저장한다. 거르고 남은 게 의도와 다르면 `CONTENT_REJECTED` 다.
   쓸 수 있는 태그·CSS 속성·@규칙은 `snapshot.content_types` 에서 `html` 의 `rules` 에 있다. 규칙 밖이라 버린 내용은 미리보기·적용 응답의 `warnings` 로 알린다.
+- 이미지 칸: 이미지 목록 전체를 `images` 로 준다(1~10개, 이 순서대로).
+
+  ```json
+  {"content_type": "image", "images": [
+     {"asset_id": 12, "mobile_asset_id": 13, "link_url": "/event", "link_target": "_blank", "title": "봄 세일", "desc": "3월 한 달"},
+     {"index": 0, "link_url": "/new"}],
+   "display": {"aos": "fade-up"}}
+  ```
+
+  새 이미지는 `assets` 의 `asset_id`(서버가 가로 1920px 이하 공개 사본을 만든다), 이미 있는 이미지는 `{"index": n}`(snapshot 의 칸 `images[].index`)이고, 함께 준 값만 바꾼다.
+  `mobile_asset_id: null` 은 모바일 이미지를 빼고, `title`(100자)·`desc`(300자)는 태그 없는 글이다. 고치기에서 `images` 를 빼면 이미지는 그대로다.
+  `skin`·`items`·`config` 는 쓰지 않는다. 이미지 게시기가 없는 사이트에서는 이미지 칸이 `editable: false` 다.
 - 다른 콘텐츠 타입(게시판 최신글·메뉴 등):
 
   ```json
@@ -143,7 +156,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
   | 키 | 쓸 수 있는 값 |
   |---|---|
   | `skin` | 그 타입의 `skins` 중 하나. 새 칸에서 빼면 `basic`(없으면 첫 스킨) |
-  | `items` | 그 타입의 `items.candidates` 의 `id`. 개수는 `items.min`~`items.max`. `items.mode` 가 `lookup`(상품 등)이거나 `items.more` 가 참이면 후보는 일부라, 그 밖의 아이템은 `content-items` 로 찾아 id 를 쓴다 |
+  | `items` | 그 타입의 `items.candidates` 의 `id`. 개수는 `items.min`~`items.max`. `items.mode` 가 `lookup`(상품 등)이거나 `items.more` 가 참이면 후보는 일부라, 그 밖의 아이템은 `content-items` 로 찾아 id 를 쓴다. 같은 변경안에서 앞 작업이 만든 것(새 배너 등)은 `{"$ref": "op_01.result.banner_id"}` |
   | `display` | 그 타입의 `display` 에 있는 키만. 값 범위는 `snapshot.display_fields` |
   | `config` | 그 타입에 `config` 규격이 있을 때만, 그 규격의 키만 |
   | `title` | 모든 칸(HTML 포함). `show`, `text`, `copytext`, `position`(left/center/right), `more_url`(`/` 로 시작하는 경로나 http(s) 주소), `more_text` |
@@ -165,7 +178,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 | `og_image` | 공유 미리보기 이미지 | 가운데를 1.91:1 로 잘라 1200×630 jpg(작으면 키우지 않는다), 5MB 이하 |
 
 - 비율이 달라 잘랐거나 원본이 작으면 `warnings` 에 적는다. 다시 인코딩하므로 사진 정보(EXIF 위치 등)는 지워진다.
-- 사본은 `/storage/D{사이트}/site/ai/` 아래에 내용 해시 이름으로 미리보기 때 만들어지고, 되돌리거나 다른 이미지로 바꿔도 지우지 않는다.
+- 사본은 `/storage/D{사이트}/site/ai/` 아래에 내용 해시 이름으로 미리보기 때 만들어지고, 되돌리거나 다른 이미지로 바꿔도 지우지 않는다. 이미지 칸·`banner.add` 도 같은 곳에 본문용(`content`) 사본을 두며, 관리자 화면에서 블록 이미지를 바꿔도 이 경로의 파일은 지우지 않는다.
 - 결과 `results.{op_id}.images` 에 키별 새 주소(비운 키는 `null`)가 온다.
 - 없는 자료는 `TARGET_NOT_FOUND`(`resource_id: asset:{id}`), 이미지가 아니거나 너무 크면 `OPERATION_INVALID`.
 - 같은 묶음 안의 `seo.update` 와 함께 되돌린다(둘 다 `config:seo` 자원).
@@ -174,7 +187,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 
 - include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
 - 시스템 메뉴(`system: true`)는 트리에서 뺄 수 없고, 확장이 관리하는 메뉴(`locked: true`)와 함께 이름·표시 여부만 바꾼다.
-- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 게시판·블록 페이지·FAQ·팝업·배너 삭제, 새 배너, 배너 이미지 변경, 페이지 주소 변경은 도구에 없다. FAQ·팝업·배너는 `is_active: false`(팝업·배너는 `end_date` 도) 로 끈다.
+- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 게시판·블록 페이지·FAQ·팝업·배너 삭제, 기존 배너의 이미지 변경, 페이지 주소 변경은 도구에 없다. FAQ·팝업·배너는 `is_active: false`(팝업·배너는 `end_date` 도) 로 끈다.
 - 분석·추적 코드(GA·GTM 등), 사이트 소유 확인 코드, 사용자 스크립트, robots.txt 는 관리자 화면에서만 고친다.
 
 ## 스냅샷
@@ -198,7 +211,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 | `display_fields` | `display` 키별 값 범위(정수 범위·선택지) |
 
 행: `row_id`, `revision`, `admin_title`, `is_active`, `sort_order`, `has_include`, `columns[]`.
-칸은 칸 명세와 같은 키로 보인다: `{index, content_type, editable, title?, html?, css?, skin?, items?[{id, label?}], display?, config?}`. `editable: false` 인 칸은 타입만 보인다.
+칸은 칸 명세와 같은 키로 보인다: `{index, content_type, editable, title?, html?, css?, skin?, items?[{id, label?}], images?[{index, pc_image, mo_image?, link_url?, link_target?, title?, desc?}], display?, config?}`. `editable: false` 인 칸은 타입만 보인다.
 
 ## 미리보기
 
@@ -214,7 +227,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 - 토큰은 30분(`capabilities.preview.ttl_minutes`) 뒤, 또는 묶음을 적용하면 끝난다.
 - 미리보기에서 새로 생길 행·게시판·FAQ·팝업의 ID 는 0 이하 임시값이다. 적용 결과의 ID 를 쓴다.
 - FAQ 를 고친 묶음은 `/faq` 와 FAQ 블록에서 볼 수 있다.
-- 배너를 고친 묶음은 그 배너를 쓰는 배너 블록에서 보인다.
+- 배너를 고치거나 만든 묶음은 그 배너를 쓰는 배너 블록에서 보인다. 미리보기에서 새 배너의 ID 는 임시 값이 아니라 그 묶음의 배너 칸 `items` 가 가리키는 값이다(적용하면 새 ID 를 받는다).
 - 로고·파비콘·공유 이미지를 바꾼 묶음은 모든 화면에서 보인다(파비콘은 브라우저가 캐시해 늦게 바뀔 수 있다).
 - 팝업을 고친 묶음은 메인 화면(`/`)에서 보인다. 브라우저에서 그 팝업을 “안 보기”로 닫았다면 미리보기에서도 안 보일 수 있다.
 - 미리보기는 다시 부를 수 있다(새 토큰, 그 시점 기준으로 다시 계산).

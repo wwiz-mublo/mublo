@@ -6,11 +6,13 @@ namespace Mublo\Service\SiteEditor\Block;
 use Mublo\Contract\Block\HtmlBlockDraftInterface;
 use Mublo\Contract\SiteEditor\SiteEditorContentRejectedException;
 use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
+use Mublo\Contract\SiteEditor\SiteImagePublisherInterface;
 use Mublo\Core\Block\BlockDisplayOptions;
 use Mublo\Core\Block\BlockRegistry;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\Block\BlockSkinService;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
+use Mublo\Service\SiteEditor\ReferenceResolver;
 use Mublo\Service\SiteEditor\SiteEditRejection;
 
 /**
@@ -29,9 +31,11 @@ use Mublo\Service\SiteEditor\SiteEditRejection;
 final class BlockColumnBuilder
 {
     public const MAX_COLUMNS = 4;
-    private const SPEC_KEYS = ['index', 'content_type', 'html_draft', 'config', 'width', 'skin', 'items', 'title', 'display'];
+    private const SPEC_KEYS = ['index', 'content_type', 'html_draft', 'config', 'width', 'skin', 'items', 'images', 'title', 'display'];
     /** 내용을 바꾸는 키 — 여러 콘텐츠를 쌓은 칸에서는 쓸 수 없다 */
-    private const CONTENT_KEYS = ['html_draft', 'config', 'skin', 'items', 'title', 'display'];
+    private const CONTENT_KEYS = ['html_draft', 'config', 'skin', 'items', 'images', 'title', 'display'];
+    /** 이미지 블록 — 이미지를 AI 자료로 고르는 코어 타입(규격 대신 ImageColumnSpec) */
+    private const IMAGE = 'image';
     /** 아이템 하나 칸에 고를 수 있는 상한(타입의 maxItems 가 더 작으면 그것) */
     private const MAX_ITEMS = 50;
     /** snapshot 에 싣는 아이템 후보 상한 — 프롬프트 길이 때문 */
@@ -50,9 +54,14 @@ final class BlockColumnBuilder
     public function __construct(
         private readonly BlockSkinService $skins,
         private readonly ?HtmlBlockDraftInterface $htmlDraft = null,
-        private readonly ?ContractRegistry $registry = null
+        private readonly ?ContractRegistry $registry = null,
+        ?SiteImagePublisherInterface $images = null
     ) {
+        $this->images = $images === null ? null : new ImageColumnSpec($images);
     }
+
+    /** 없으면 이미지 블록을 만들거나 고칠 수 없다(공개 사본을 만들 수 없다). */
+    private readonly ?ImageColumnSpec $images;
 
     /**
      * 변경안 검증 단계: 모양만 본다(AI 결과 정화·존재 확인은 실행 단계).
@@ -100,10 +109,19 @@ final class BlockColumnBuilder
                 throw $this->invalid('items 는 아이템을 고르는 콘텐츠 타입에서 id 목록으로 줍니다(최대 ' . self::MAX_ITEMS . '개).');
             }
             foreach ($items as $id) {
-                if ((!is_string($id) || $id === '') && !is_int($id)) {
+                // 같은 변경안에서 앞 작업이 만든 것(새 배너 등)은 {"$ref": "op_01.result.banner_id"} 로 가리킨다.
+                if ((!is_string($id) || $id === '') && !is_int($id) && !(is_array($id) && ReferenceResolver::isReference($id))) {
                     throw $this->invalid('items 의 각 값은 아이템 id(문자열)입니다.');
                 }
             }
+        }
+        if (array_key_exists('images', $spec)) {
+            if (($type ?? self::IMAGE) !== self::IMAGE || $this->images === null) {
+                throw $this->invalid('images 는 이미지 칸(content_type: image)에서만 씁니다.');
+            }
+            $this->images->assert($domainId, $spec['images'], $patch);
+        } elseif (!$patch && $type === self::IMAGE) {
+            throw $this->invalid('새 이미지 칸에는 images 가 필요합니다.');
         }
         foreach (['title', 'display'] as $key) {
             if (array_key_exists($key, $spec) && (!is_array($spec[$key]) || ($spec[$key] !== [] && array_is_list($spec[$key])))) {
@@ -216,6 +234,9 @@ final class BlockColumnBuilder
         if ($type === 'html') {
             return ['content_config' => array_replace($common, $display, $this->html($domainId, $scopeKey, $currentConfig, $spec, $warnings))];
         }
+        if ($type === self::IMAGE) {
+            return $this->image($domainId, $current, $currentConfig, $common, $display, $spec, $warnings);
+        }
 
         $schema = $this->schemaFor($type);
         if ($schema === null) {
@@ -238,6 +259,40 @@ final class BlockColumnBuilder
         $items = $this->items($domainId, $type, $capabilities, $schema, $current, $spec);
         if ($items !== null) {
             $fields['content_items'] = $items;
+        }
+        return $fields;
+    }
+
+    /**
+     * 이미지 칸 — 표시 설정은 공통부, 이미지 목록은 content_items(관리자 이미지 편집과 같은 모양).
+     *
+     * @param array<string, mixed>|null $current
+     * @param array<string, mixed>|null $currentConfig
+     * @param array<string, mixed> $common
+     * @param array<string, mixed> $display
+     * @param array<string, mixed> $spec
+     * @param list<string> $warnings
+     * @return array<string, mixed>
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    private function image(int $domainId, ?array $current, ?array $currentConfig, array $common, array $display, array $spec, array &$warnings): array
+    {
+        if ($this->images === null) {
+            throw SiteEditRejection::of(SiteEditErrorCode::CONTENT_REJECTED, '이 사이트에서는 이미지 칸을 사이트 편집으로 만들 수 없습니다.');
+        }
+        foreach (['config', 'skin', 'items'] as $key) {
+            if (array_key_exists($key, $spec)) {
+                throw SiteEditRejection::of(SiteEditErrorCode::CONTENT_REJECTED, "이미지 칸은 {$key} 를 쓰지 않습니다. 이미지는 images 로 줍니다.");
+            }
+        }
+        $fields = ['content_config' => array_replace($currentConfig === null ? BlockDisplayOptions::DEFAULTS : $common, $display)];
+        if (array_key_exists('images', $spec)) {
+            // 타입을 바꾸는 고치기는 검증 단계에서 images 를 보지 못했을 수 있어 다시 본다.
+            $this->images->assert($domainId, $spec['images'], $current !== null);
+            $existing = $current === null ? [] : array_values(self::decoded($current['content_items'] ?? null) ?? []);
+            $fields['content_items'] = $this->images->build($domainId, $spec['images'], $existing, $warnings);
+        } elseif ($current === null) {
+            throw SiteEditRejection::of(SiteEditErrorCode::CONTENT_REJECTED, '새 이미지 칸에는 images 가 필요합니다.');
         }
         return $fields;
     }
@@ -415,6 +470,16 @@ final class BlockColumnBuilder
      */
     public function describeType(int $domainId, string $type): ?array
     {
+        if ($type === self::IMAGE && $this->images !== null) {
+            return [
+                'content_type' => $type,
+                'title' => (string) (BlockRegistry::getContentType($type)['title'] ?? $type),
+                'editable' => true,
+                'images' => ImageColumnSpec::DESCRIPTION,
+                'display' => BlockDisplayOptions::keysFor($this->capabilities($type)),
+                'note' => ImageColumnSpec::NOTE,
+            ];
+        }
         $schema = $this->schemaFor($type);
         if ($type === 'html' || $schema === null) {
             return null;
@@ -492,6 +557,8 @@ final class BlockColumnBuilder
         if ($type === 'html') {
             $view['html'] = (string) ($config['html'] ?? '');
             $view['css'] = (string) ($config['css'] ?? '');
+        } elseif ($type === self::IMAGE) {
+            $view['images'] = ImageColumnSpec::describe(array_values(self::decoded($column['content_items'] ?? null) ?? []));
         } else {
             if (($capabilities['skin'] ?? false) && is_string($column['content_skin'] ?? null)) {
                 $view['skin'] = $column['content_skin'];
@@ -585,9 +652,15 @@ final class BlockColumnBuilder
         if (!is_string($type) || $type === '') {
             throw $this->invalid('content_type 이 올바르지 않습니다.');
         }
-        if ($type !== 'html' && $this->schemaFor($type) === null) {
+        if (!$this->isEditable($type)) {
             throw SiteEditRejection::of(SiteEditErrorCode::CONTENT_REJECTED, "콘텐츠 타입 {$type} 은 사이트 편집으로 만들거나 고칠 수 없습니다.");
         }
+    }
+
+    /** 사이트 편집으로 만들고 내용을 고칠 수 있는 타입인가(html·이미지·규격이 등록된 타입). */
+    public function isEditable(string $type): bool
+    {
+        return $type === 'html' || ($type === self::IMAGE ? $this->images !== null : $this->schemaFor($type) !== null);
     }
 
     public function schemaFor(string $type): ?SiteEditorContentSchemaInterface
