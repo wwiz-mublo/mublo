@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 namespace Mublo\Plugin\Survey;
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\Survey\Policy\SurveyPolicyFactProvider;
+use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Contract\DataResetResult;
 use Mublo\Contract\DataResettableInterface;
 
@@ -137,6 +140,13 @@ class SurveyProvider implements ExtensionProviderInterface, InstallableExtension
                 // 기간·상태·응답 통계가 요청 사이에도 변한다. 행 HTML 캐시에 넣지 않는다.
                 'noCache'      => true,
             ]
+        );
+
+        // 처리방침 표준 초안에 설문 응답 기록을 알린다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'survey',
+            fn() => new SurveyPolicyFactProvider(),
         );
     }
 

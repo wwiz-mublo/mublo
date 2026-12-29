@@ -359,7 +359,7 @@ PayApp·TossPay는 도메인별 결제 설정만 소유하고 TestPay는 영속 
 | Provisioning | `SiteProvisioningInterface` 외 6종 | 컨테이너 1:1 | Core·기능 소유 확장 | 시작 킷·설치 마법사 |
 | 조회 | `ManualQueryInterface`, `PromotionQueryInterface` | 1:1 | Manual, Promotion Plugin | 코어·Package 스킨 |
 | 사이트맵 | `SitemapUrlProviderInterface` | 1:N | Package/Plugin | 코어 `SitemapController` |
-| 약관 초안 | `PolicyFactProviderInterface` | 1:N | Board | 코어 `PolicyDraftBuilder` |
+| 약관 초안 | `PolicyFactProviderInterface` | 1:N | Board, Shop, PayApp, SnsLogin, SendonSms, SendonTalk, VisitorStats, Qna, Survey, MemberPoint | 코어 `PolicyDraftBuilder` |
 
 ## Package 수준 Contract와의 관계
 

@@ -23,7 +23,7 @@ class VisitorCollector
     private const AUTO_PURGE_PROBABILITY = 200;
 
     /** 원본 로그 보존 일수 (집계 테이블은 영구 보존, 원본 IP 로그만 정리) */
-    private const AUTO_PURGE_RETENTION_DAYS = 30;
+    public const AUTO_PURGE_RETENTION_DAYS = 30;
 
     /** 검색엔진 도메인 목록 */
     private const SEARCH_ENGINES = [

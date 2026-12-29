@@ -2,6 +2,9 @@
 declare(strict_types=1);
 namespace Mublo\Plugin\SnsLogin;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\SnsLogin\Policy\SnsLoginPolicyFactProvider;
+use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Contract\DataResetResult;
 use Mublo\Contract\DataResettableInterface;
 use Mublo\Core\Container\DependencyContainer;
@@ -189,6 +192,13 @@ class SnsLoginProvider implements ExtensionProviderInterface, InstallableExtensi
             // 마이그레이션 미실행 상태에서도 관리자 메뉴는 동작해야 함
             error_log('[SnsLogin] boot config load failed (migration needed?): ' . $e->getMessage());
         }
+
+        // 처리방침 표준 초안에 켜진 소셜 로그인의 연결 정보를 알린다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'sns_login',
+            fn() => new SnsLoginPolicyFactProvider($container->get(SnsLoginConfigService::class)),
+        );
     }
 
     private function registerProviders(

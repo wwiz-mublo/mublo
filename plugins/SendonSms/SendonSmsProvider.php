@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Mublo\Plugin\SendonSms;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\SendonSms\Policy\SendonSmsPolicyFactProvider;
 use Mublo\Contract\DataResetResult;
 use Mublo\Contract\DataResettableInterface;
 use Mublo\Contract\Notification\NotificationGatewayInterface;
@@ -92,6 +94,13 @@ class SendonSmsProvider implements ExtensionProviderInterface, DataResettableInt
                 'description' => 'SMS/LMS/MMS 발송 (센드온)',
                 'channels' => ['sms'],
             ]
+        );
+
+        // 처리방침 표준 초안의 위탁 항목 — 사용 중일 때만 적는다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'sendon_sms',
+            fn() => new SendonSmsPolicyFactProvider($container->get(SendonSmsService::class)),
         );
     }
 

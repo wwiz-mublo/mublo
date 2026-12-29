@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Mublo\Plugin\PayApp;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\PayApp\Policy\PayAppPolicyFactProvider;
 use Mublo\Contract\Payment\PaymentGatewayInterface;
 use Mublo\Core\Context\Context;
 use Mublo\Core\Container\DependencyContainer;
@@ -80,5 +82,12 @@ class PayAppProvider implements ExtensionProviderInterface, InstallableExtension
         } catch (\Throwable $e) {
             error_log('[PayApp] boot registration FAILED: ' . $e->getMessage());
         }
+
+        // 처리방침 표준 초안의 위탁 항목 — 연동 값이 갖춰진 도메인에서만 적는다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'payapp',
+            fn() => new PayAppPolicyFactProvider($container->get(PayAppConfigService::class)),
+        );
     }
 }

@@ -125,6 +125,9 @@ final class PolicyDraftBuilderTest extends TestCase
         self::assertStringContainsString('<td>예시페이 &lt;주&gt;</td><td>결제 처리</td>', $content);
         self::assertStringNotContainsString('외부에 위탁하지 않습니다', $content);
         self::assertTrue((bool) array_filter($draft['notes'], fn (string $n) => str_contains($n, "'broken'")));
+        // 확장이 아는 업체만 적었으니 호스팅·메일 업체는 직접 확인하라고 알린다
+        self::assertTrue((bool) array_filter($draft['notes'], fn (string $n) => str_contains($n, '확장이 아는 업체만')));
+        self::assertFalse((bool) array_filter($draft['notes'], fn (string $n) => str_contains($n, '처리 위탁이 없다고')));
     }
 
     public function testTermsAddsSectionsOnlyForActiveFeatures(): void

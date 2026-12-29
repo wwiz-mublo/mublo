@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace Mublo\Plugin\Qna;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\Qna\Policy\QnaPolicyFactProvider;
 use Mublo\Contract\DataResetResult;
 use Mublo\Contract\DataResettableInterface;
 use Mublo\Contract\Menu\MenuManagementInterface;
@@ -96,6 +98,13 @@ class QnaProvider implements ExtensionProviderInterface, InstallableExtensionInt
             SitemapUrlProviderInterface::class,
             'qna',
             fn() => new QnaSitemapProvider(),
+        );
+
+        // 처리방침 표준 초안에 문의 접수 개인정보를 알린다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'qna',
+            fn() => new QnaPolicyFactProvider(),
         );
     }
 

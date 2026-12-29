@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Mublo\Plugin\SendonTalk;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\SendonTalk\Policy\SendonTalkPolicyFactProvider;
 use Mublo\Contract\DataResetResult;
 use Mublo\Contract\DataResettableInterface;
 use Mublo\Contract\Notification\NotificationGatewayInterface;
@@ -91,6 +93,13 @@ class SendonTalkProvider implements ExtensionProviderInterface, DataResettableIn
                 'description' => '카카오 알림톡 발송 (센드온)',
                 'channels' => ['alimtalk'],
             ]
+        );
+
+        // 처리방침 표준 초안의 위탁 항목 — 사용 중일 때만 적는다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'sendon_talk',
+            fn() => new SendonTalkPolicyFactProvider($container->get(SendonTalkService::class)),
         );
     }
 
