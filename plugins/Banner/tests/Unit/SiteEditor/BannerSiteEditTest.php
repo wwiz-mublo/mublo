@@ -3,7 +3,11 @@ declare(strict_types=1);
 
 namespace Tests\Banner\Unit\SiteEditor;
 
+use Mublo\Contract\SiteEditor\ListItemsContentSchema;
+use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
 use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
+use Mublo\Core\Block\BlockRegistry;
+use Mublo\Enum\Block\BlockContentKind;
 use Mublo\Contract\SiteEditor\SiteEditorPreviewOverlayInterface;
 use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
 use Mublo\Core\Context\Context;
@@ -29,11 +33,12 @@ use Mublo\Service\SiteEditor\Preview\SitePreviewOverlayLoader;
 use Mublo\Service\SiteEditor\SiteEditActor;
 use Mublo\Service\SiteEditor\SiteEditErrorCode;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Service\SiteEditor\Fixture\FakeImagePublisher;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditSqlite;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteMutationRecorder;
 
-/** Banner 플러그인의 banner.update 를 실제 BannerService·SQLite 로 확인한다. */
+/** Banner 플러그인의 banner.add·banner.update 를 실제 BannerService·SQLite 로 확인한다. */
 final class BannerSiteEditTest extends TestCase
 {
     private const DOMAIN = 7;
@@ -45,6 +50,7 @@ final class BannerSiteEditTest extends TestCase
     private ContractRegistry $registry;
     private SiteEditHarness $site;
     private SiteEditActor $operator;
+    private ?FakeImagePublisher $images = null;
     private int $spring;
     private int $summer;
 
@@ -61,10 +67,10 @@ final class BannerSiteEditTest extends TestCase
         $this->banners = new BannerService($this->repository, null, new SqliteMutationRecorder($this->db), $this->overlay);
 
         $this->registry = new ContractRegistry();
-        $this->registry->register(SiteEditorOperationHandlerInterface::class, 'banner', fn () => new BannerSiteEditHandler($this->banners, $this->repository));
+        $this->registry->register(SiteEditorOperationHandlerInterface::class, 'banner', fn () => new BannerSiteEditHandler($this->banners, $this->repository, $this->images));
         $this->registry->register(SiteEditorResourceRestoreHandlerInterface::class, 'banner', fn () => new BannerSiteEditRestoreHandler($this->banners, $this->repository));
         $this->registry->register(SiteEditorPreviewOverlayInterface::class, 'banner', fn () => $this->overlay);
-        $this->site = new SiteEditHarness($this->registry, $this->db);
+        $this->site = new SiteEditHarness($this->registry, $this->db, SiteEditHarness::skins(['basic']));
         $this->operator = SiteEditActor::admin(3, false);
 
         $this->spring = (int) $this->banners->create(self::DOMAIN, ['title' => '봄 세일', 'pc_image_url' => '/storage/spring.jpg', 'mo_image_url' => '/storage/spring-m.jpg', 'link_url' => '/sale'])->get('banner_id');
@@ -136,7 +142,81 @@ final class BannerSiteEditTest extends TestCase
         }
         SiteEditHarness::assertRejected(SiteEditErrorCode::TARGET_NOT_FOUND, $validate(['title' => 'x'], 999));
         SiteEditHarness::assertRejected(SiteEditErrorCode::TOOL_NOT_SUPPORTED, fn () => $this->site->engine->validate(self::DOMAIN, SiteEditHarness::plan([
-            SiteEditHarness::op('op_01', 'banner.add', [], ['title' => '새 배너']),
+            SiteEditHarness::op('op_01', 'banner.add', [], ['title' => '새 배너', 'asset_id' => 1]),
+        ]), $this->operator), '이미지 게시기가 없으면 banner.add 는 없다');
+    }
+
+    public function testAddedBannerShowsInABannerBlockOfTheSameChangeSetAndRestoreDeletesIt(): void
+    {
+        $images = new FakeImagePublisher();
+        $this->withPublisher($images);
+        BlockRegistry::registerContentType('banner', BlockContentKind::PLUGIN->value, '배너', 'Mublo\\Core\\Block\\Renderer\\MenuRenderer', null, [
+            'capabilities' => BlockRegistry::capabilities(skin: true, items: true, count: true, style: true, aos: true, customConfig: true),
+        ]);
+        $this->registry->register(SiteEditorContentSchemaInterface::class, 'banner', fn () => new ListItemsContentSchema(
+            ['banner'],
+            fn (int $domainId): array => array_map(static fn (array $b): array => ['id' => $b['id'], 'label' => (string) $b['label']], $this->banners->getListForBlock($domainId)),
+            1
+        ));
+        try {
+            $id = $this->previewed([
+                SiteEditHarness::op('op_01', 'banner.add', [], [
+                    'title' => '가을 세일', 'asset_id' => 12, 'mobile_asset_id' => 13, 'link_url' => '/autumn', 'link_target' => '_blank', 'end_date' => '2099-10-31',
+                ]),
+                SiteEditHarness::op('op_02', 'block.add', ['slot' => ['position' => 'index']], [
+                    'row' => ['admin_title' => '가을 배너'],
+                    'columns' => [['content_type' => 'banner', 'skin' => 'basic', 'items' => [['$ref' => 'op_01.result.banner_id'], (string) $this->spring]]],
+                ]),
+            ]);
+            $preview = $this->site->engine->preview(self::DOMAIN, $id, $this->operator);
+            $this->assertNull($this->repository->findRow((int) $preview['results']['op_01']['banner_id'], self::DOMAIN), '미리보기는 저장하지 않는다');
+            $state = $this->site->engine->previewState(self::DOMAIN, $preview['preview_token'])['state'];
+            $draftId = (int) $preview['results']['op_01']['banner_id'];
+            // 블록 미리보기는 실제 스킨 파일을 찾아 이 테스트에서는 배너 overlay 만 싣는다.
+            $this->assertTrue($this->overlay->load(self::DOMAIN, $state['resources'])->isSuccess());
+            $rows = $this->banners->findByIds(self::DOMAIN, [$draftId, $this->spring]);
+            $this->assertSame(['가을 세일', '봄 세일'], array_column($rows, 'title'), '새 배너가 미리보기 배너 블록에 나온다');
+            $this->assertSame('/storage/D7/site/ai/a12-content.png', $rows[0]['pc_image_url']);
+            $this->overlay->clear();
+
+            $applied = $this->site->engine->apply(self::DOMAIN, $id, $this->operator);
+            $bannerId = (int) $applied['results']['op_01']['banner_id'];
+            $banner = $this->repository->findRow($bannerId, self::DOMAIN);
+            $this->assertSame(
+                ['가을 세일', '/storage/D7/site/ai/a12-content.png', '/storage/D7/site/ai/a13-content.png', '/autumn', '_blank', '2099-10-31', 1],
+                [$banner['title'], $banner['pc_image_url'], $banner['mo_image_url'], $banner['link_url'], $banner['link_target'], $banner['end_date'], (int) $banner['is_active']]
+            );
+            $row = $this->site->blocks->getRow(self::DOMAIN, (int) $applied['results']['op_02']['row_id']);
+            $items = $row?->columns[0]['content_items'] ?? null;
+            $items = is_string($items) ? json_decode($items, true) : $items;
+            $this->assertSame([(string) $bannerId, (string) $this->spring], array_map(static fn (mixed $i): string => (string) (is_array($i) ? $i['id'] : $i), (array) $items), '블록이 새 배너 ID 를 가리킨다');
+
+            $this->site->engine->restore(self::DOMAIN, $id, $this->operator);
+            $this->assertNull($this->repository->findRow($bannerId, self::DOMAIN), '되돌리면 만든 배너를 지운다');
+        } finally {
+            BlockRegistry::unregisterContentType('banner');
+        }
+    }
+
+    public function testAddRejectsMissingImagesAndBadInput(): void
+    {
+        $this->withPublisher(new FakeImagePublisher());
+        $validate = fn (array $input) => fn () => $this->site->engine->validate(self::DOMAIN, SiteEditHarness::plan([
+            SiteEditHarness::op('op_01', 'banner.add', [], $input),
+        ]), $this->operator);
+
+        foreach ([
+            ['title' => '이미지 없음'],
+            ['asset_id' => 12],
+            ['title' => '문자 id', 'asset_id' => '12'],
+            ['title' => '주소', 'asset_id' => 12, 'pc_image_url' => '/storage/x.jpg'],
+            ['title' => '링크', 'asset_id' => 12, 'link_url' => 'javascript:alert(1)'],
+        ] as $input) {
+            SiteEditHarness::assertRejected(SiteEditErrorCode::OPERATION_INVALID, $validate($input));
+        }
+        SiteEditHarness::assertRejected(SiteEditErrorCode::TARGET_NOT_FOUND, $validate(['title' => '없는 자료', 'asset_id' => 404]));
+        SiteEditHarness::assertRejected(SiteEditErrorCode::OPERATION_INVALID, fn () => $this->site->engine->validate(self::DOMAIN, SiteEditHarness::plan([
+            SiteEditHarness::op('op_01', 'banner.add', ['banner' => 1], ['title' => 'x', 'asset_id' => 12]),
         ]), $this->operator));
     }
 
@@ -170,7 +250,27 @@ final class BannerSiteEditTest extends TestCase
         $token = $this->site->engine->preview(self::DOMAIN, $id, $this->operator)['preview_token'];
         $state = $this->site->engine->previewState(self::DOMAIN, $token)['state'];
 
-        $loader = new SitePreviewOverlayLoader(
+        $loader = $this->loader();
+        $this->assertSame([], $loader->load(self::DOMAIN, $state, $this->context()));
+
+        $rows = $this->banners->findByIds(self::DOMAIN, [$this->summer, $this->spring, 999]);
+        $this->assertSame(['여름 예고', '미리 본 제목'], array_column($rows, 'title'), '켠 배너가 나오고, 고른 순서대로');
+        $this->assertSame(['badge' => 'HOT'], $rows[1]['extras']);
+        $this->assertSame('봄 세일', $this->repository->findRow($this->spring, self::DOMAIN)['title'], '저장소는 그대로');
+
+        $loader->clear();
+        $this->assertNull($this->overlay->findByIds(self::DOMAIN, [$this->spring]));
+    }
+
+    private function withPublisher(FakeImagePublisher $images): void
+    {
+        // handler 는 처음 쓸 때 만들어진다(ContractRegistry 지연 생성).
+        $this->images = $images;
+    }
+
+    private function loader(): SitePreviewOverlayLoader
+    {
+        return new SitePreviewOverlayLoader(
             new BlockReadOverlay(new BlockColumnPayloadNormalizer(new BlockContentSanitizer(), new BlockSkinService())),
             new MenuReadOverlay(),
             new ThemeReadOverlay(),
@@ -182,17 +282,13 @@ final class BannerSiteEditTest extends TestCase
             static function (): void {
             }
         );
+    }
+
+    private function context(): Context
+    {
         $context = new Context(new Request('GET', '/'));
         $context->setDomainInfo(Domain::fromArray(['domain_id' => self::DOMAIN, 'domain' => 'example.test']));
-        $this->assertSame([], $loader->load(self::DOMAIN, $state, $context));
-
-        $rows = $this->banners->findByIds(self::DOMAIN, [$this->summer, $this->spring, 999]);
-        $this->assertSame(['여름 예고', '미리 본 제목'], array_column($rows, 'title'), '켠 배너가 나오고, 고른 순서대로');
-        $this->assertSame(['badge' => 'HOT'], $rows[1]['extras']);
-        $this->assertSame('봄 세일', $this->repository->findRow($this->spring, self::DOMAIN)['title'], '저장소는 그대로');
-
-        $loader->clear();
-        $this->assertNull($this->overlay->findByIds(self::DOMAIN, [$this->spring]));
+        return $context;
     }
 
     /** @param list<array<string,mixed>> $operations */

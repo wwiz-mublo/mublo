@@ -52,7 +52,7 @@ final class SiteEditHarness
         $this->settings = new SqliteSiteSettings($this->db);
         $this->recorder = new SqliteMutationRecorder($this->db);
         $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
-            new BlockOperationHandler($this->blocks, new BlockColumnBuilder($skins ?? self::skins([]), self::passThroughHtml(), $registry)),
+            new BlockOperationHandler($this->blocks, new BlockColumnBuilder($skins ?? self::skins([]), self::passThroughHtml(), $registry, $images)),
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
             $menuHandler,
             new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),

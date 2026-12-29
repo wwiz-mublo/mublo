@@ -148,7 +148,7 @@ final class SiteSnapshotBuilder
             $type = (string) ($column['content_type'] ?? '');
             $include = BlockColumnBuilder::isInclude($column);
             $hasInclude = $hasInclude || $include;
-            $editable = !$include && ($type === 'html' || $this->columns->schemaFor($type) !== null);
+            $editable = !$include && $this->columns->isEditable($type);
             $entry = ['index' => $index, 'content_type' => $type, 'editable' => $editable];
             if ($editable) {
                 $entry += $this->columns->describeColumn($domainId, $column);

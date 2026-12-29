@@ -11,7 +11,7 @@ use Mublo\Plugin\Banner\Service\BannerService;
 /**
  * 사이트 편집 미리보기 — 고친 배너 값을 덧씌워 배너 블록(BannerService::findByIds)이 읽게 한다.
  *
- * 배너 도구는 고치기(banner.update)만 있어 새 배너는 없다. 요청이 끝나면 비워진다.
+ * banner.add 로 만든 배너는 미리보기 트랜잭션에서 받은 ID 로 더한다. 요청이 끝나면 비워진다.
  */
 final class BannerPreviewOverlay implements SiteEditorPreviewOverlayInterface
 {
@@ -36,10 +36,20 @@ final class BannerPreviewOverlay implements SiteEditorPreviewOverlayInterface
         foreach ($resources as $id => $resource) {
             $after = $resource['after'] ?? null;
             if (($resource['resource_type'] ?? null) !== BannerService::RESOURCE || !is_array($after)
-                || preg_match('/^banner:([1-9][0-9]*)$/D', (string) $id, $m) !== 1 || !isset($banners[(int) $m[1]])) {
+                || preg_match('/^banner:([1-9][0-9]*)$/D', (string) $id, $m) !== 1) {
                 continue;
             }
-            $banners[(int) $m[1]] = array_intersect_key($after, array_flip(BannerService::BASIC_FIELDS)) + $banners[(int) $m[1]];
+            $bannerId = (int) $m[1];
+            if (($resource['created'] ?? false) === true) {
+                // 새 배너 — 미리보기 트랜잭션에서 받은 ID 그대로 둔다. 같은 묶음의 배너 블록 items 가 이 ID 를 가리킨다.
+                $banners[$bannerId] = ['banner_id' => $bannerId, 'domain_id' => $domainId, 'extras' => null]
+                    + array_intersect_key($after, array_flip([...BannerService::BASIC_FIELDS, 'pc_image_url', 'mo_image_url']));
+                continue;
+            }
+            if (!isset($banners[$bannerId])) {
+                continue;
+            }
+            $banners[$bannerId] = array_intersect_key($after, array_flip(BannerService::BASIC_FIELDS)) + $banners[$bannerId];
         }
         $this->data[$domainId] = $banners;
         return Result::success();

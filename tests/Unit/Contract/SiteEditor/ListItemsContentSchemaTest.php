@@ -56,4 +56,18 @@ final class ListItemsContentSchemaTest extends TestCase
         self::assertSame(['items' => ['mode' => 'none']], $schema->describe(1, 'outlogin'));
         self::assertSame([], $schema->itemCandidates(1, 'outlogin', null, 5));
     }
+
+    public function testItemsCreatedAfterTheFirstReadAreFound(): void
+    {
+        $rows = [['id' => 1, 'label' => '봄']];
+        $schema = new ListItemsContentSchema(['banner'], static function (int $domainId) use (&$rows): array {
+            return $rows;
+        });
+        self::assertCount(1, $schema->itemCandidates(7, 'banner', null, 10));
+
+        $rows[] = ['id' => 2, 'label' => '가을']; // 같은 변경안의 banner.add
+        self::assertSame(['2', '1'], $schema->normalizeItems(7, 'banner', ['2', '1']));
+        $this->expectException(\Mublo\Contract\SiteEditor\SiteEditorContentRejectedException::class);
+        $schema->normalizeItems(7, 'banner', ['3']);
+    }
 }

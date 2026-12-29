@@ -10,13 +10,14 @@ use Mublo\Service\AI\AiAssetService;
 /**
  * AI 자산 이미지를 용도별로 변환해 public/storage/D{도메인}/site/ai/ 에 사본을 만든다.
  *
- * 크기 상한은 관리자 '로고 및 SEO' 업로드와 같다(로고 2MB, 파비콘 512KB, 앱 아이콘 1MB, 공유 이미지 5MB).
+ * 크기 상한은 관리자 '로고 및 SEO' 업로드와 같다(로고 2MB, 파비콘 512KB, 앱 아이콘 1MB, 공유 이미지 5MB). 본문 이미지는 5MB.
  * 파일명은 결과 내용의 해시(ai-{해시16}-{용도}.{확장자})라 같은 결과는 한 번만 쓴다.
  */
 final class SiteImagePublisher implements SiteImagePublisherInterface
 {
     private const MAX_PIXELS = 40_000_000;
     private const LOGO_MAX_WIDTH = 1200;
+    private const CONTENT_MAX_WIDTH = 1920;
     private const OG_WIDTH = 1200;
     private const OG_HEIGHT = 630;
     private const MAX_BYTES = [
@@ -24,6 +25,7 @@ final class SiteImagePublisher implements SiteImagePublisherInterface
         self::PROFILE_FAVICON => 512 * 1024,
         self::PROFILE_APP_ICON => 1024 * 1024,
         self::PROFILE_OG_IMAGE => 5 * 1024 * 1024,
+        self::PROFILE_CONTENT => 5 * 1024 * 1024,
     ];
     private const ICON_SIZES = [self::PROFILE_FAVICON => 64, self::PROFILE_APP_ICON => 192];
 
@@ -53,7 +55,7 @@ final class SiteImagePublisher implements SiteImagePublisherInterface
         }
 
         $warnings = [];
-        if ($profile === self::PROFILE_LOGO && ($info[2] ?? null) === IMAGETYPE_GIF && strlen($bytes) <= self::MAX_BYTES[$profile]) {
+        if (in_array($profile, [self::PROFILE_LOGO, self::PROFILE_CONTENT], true) && ($info[2] ?? null) === IMAGETYPE_GIF && strlen($bytes) <= self::MAX_BYTES[$profile]) {
             // 움직이는 gif 를 지키려고 다시 인코딩하지 않는다(gif 에는 EXIF 가 없다).
             [$out, $extension, $outW, $outH] = [$bytes, 'gif', $width, $height];
         } else {
@@ -109,9 +111,10 @@ final class SiteImagePublisher implements SiteImagePublisherInterface
         }
         $type = getimagesizefromstring($bytes)[2] ?? null;
 
-        if ($profile === self::PROFILE_LOGO) {
-            [$w, $h] = $width > self::LOGO_MAX_WIDTH
-                ? [self::LOGO_MAX_WIDTH, max(1, (int) round($height * self::LOGO_MAX_WIDTH / $width))]
+        if ($profile === self::PROFILE_LOGO || $profile === self::PROFILE_CONTENT) {
+            $maxWidth = $profile === self::PROFILE_LOGO ? self::LOGO_MAX_WIDTH : self::CONTENT_MAX_WIDTH;
+            [$w, $h] = $width > $maxWidth
+                ? [$maxWidth, max(1, (int) round($height * $maxWidth / $width))]
                 : [$width, $height];
             $image = $this->resample($source, 0, 0, $width, $height, $w, $h, true);
             [$out, $ext] = match ($type) {
