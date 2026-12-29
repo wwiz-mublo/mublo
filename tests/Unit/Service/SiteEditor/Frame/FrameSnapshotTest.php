@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness;
 use Tests\Unit\Service\SiteEditor\Fixture\SqliteFrameStore;
 
-/** 스냅샷 frames — 외부 앱이 고칠 헤더·푸터 원문과 토큰. 웹 AI 편집 창 프롬프트에는 아직 싣지 않는다. */
+/** 스냅샷 frames — 외부 앱이 고칠 헤더·푸터 원문과 토큰. 화면 편집 프롬프트에는 싣지 않는다(헤더·푸터를 고를 때만). */
 final class FrameSnapshotTest extends TestCase
 {
     private const DOMAIN = 3;
@@ -51,7 +51,7 @@ final class FrameSnapshotTest extends TestCase
         $this->assertSame(['site_name'], array_column($frames['tokens'], 'name'));
     }
 
-    public function testWebPromptDoesNotOfferFrameToolsYet(): void
+    public function testScreenPromptDoesNotOfferFrameTools(): void
     {
         $snapshot = $this->snapshot();
         $this->assertArrayHasKey('frame.update', $snapshot['tools'], '외부 앱에는 도구가 열려 있다');

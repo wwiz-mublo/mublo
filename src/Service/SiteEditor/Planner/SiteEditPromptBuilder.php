@@ -24,11 +24,15 @@ final class SiteEditPromptBuilder
     /** 칸 HTML 을 이 길이씩 줄여 가며 상한에 맞춘다. 0 이면 내용 없이 구조만. */
     private const HTML_LIMITS = [4000, 1500, 600, 0];
     private const MAIN_ONLY_MENU = '__index__';
+    /** 헤더·푸터 도구 — 운영자가 편집 대상으로 헤더·푸터를 골랐을 때만 낸다(원문을 함께 실어야 고칠 수 있다). */
+    public const FRAME_TOOLS = ['frame.update', 'frame.revert'];
+    /** 헤더·푸터 편집에서 함께 쓸 수 있는 도구 — 헤더·푸터에 보이는 사이트 이름·회사 정보·로고·스킨 */
+    private const FRAME_MODE_TOOLS = ['frame.update', 'frame.revert', 'site.update', 'company.update', 'site.images', 'theme.apply'];
     /**
-     * 웹 AI 편집 창에는 아직 내지 않는 도구 — 헤더·푸터 원문을 함께 보내야 고칠 수 있어 프롬프트 예산에 따로 맞춰야 한다.
-     * 외부 앱은 스냅샷 frames 를 받아 직접 쓴다.
+     * 헤더·푸터 편집에 싣는 원문(HTML+CSS) 상한. AI 가 고친 전체를 다시 써야 하므로 응답 길이도 이만큼 든다.
+     * 넘으면 AI 를 부르지 않고 블록 에디터의 헤더/푸터 편집(프레임 AI)을 안내한다.
      */
-    private const APP_ONLY_TOOLS = ['frame.update', 'frame.revert'];
+    public const FRAME_MAX_CHARS = 12000;
 
     /**
      * @param array<string, mixed> $snapshot SiteSnapshotBuilder::build() 결과
@@ -36,14 +40,18 @@ final class SiteEditPromptBuilder
      * @return array{system:string,user:string,schema:array<string,mixed>}
      * @throws \InvalidArgumentException 요청이 비었거나 너무 길 때, 화면이 너무 커서 상한에 못 넣을 때
      */
-    public function build(array $snapshot, string $request, string $focus, array $catalog = SiteEditProtocol::TOOLS): array
+    public function build(array $snapshot, string $request, string $focus, array $catalog = SiteEditProtocol::TOOLS, string $frame = ''): array
     {
         $request = trim($request);
         if ($request === '' || mb_strlen($request) > self::MAX_REQUEST_LENGTH) {
             throw new \InvalidArgumentException('요청은 1자 이상 ' . number_format(self::MAX_REQUEST_LENGTH) . '자 이하로 적어 주세요.');
         }
         $tools = is_array($snapshot['tools'] ?? null) ? $snapshot['tools'] : [];
-        $tools = array_diff_key(array_intersect_key($tools, $catalog), array_flip(self::APP_ONLY_TOOLS));
+        $tools = array_intersect_key($tools, $catalog);
+        if ($frame !== '') {
+            return $this->buildFrame($snapshot, $request, $frame, array_intersect_key($tools, array_flip(self::FRAME_MODE_TOOLS)), $catalog);
+        }
+        $tools = array_diff_key($tools, array_flip(self::FRAME_TOOLS));
         $system = $this->system($tools, $catalog);
         foreach (self::HTML_LIMITS as $limit) {
             $user = $this->user($snapshot, $request, $focus, $limit);
@@ -127,6 +135,107 @@ final class SiteEditPromptBuilder
 - 이미지(site.images)는 selected_assets·assets 에 있는 asset_id 로만 지정한다. 이미지 내용은 볼 수 없으니 제목·크기로 고르고, 맞는 자료가 없으면 바꾸지 말고 reply 에 이미지를 골라 달라고 적는다.
   selected_assets 는 운영자가 이번 요청에 고른 이미지다. "이 이미지"·"이걸로" 는 이것을 가리킨다.
 - 선택지(tool_options)가 있는 값(스킨·레이아웃·게시판 그룹 등)은 그 안에서만 고른다.
+- 요청이 모호하면 가장 작은 변경으로 하고 reply 에 가정을 적는다. 요청과 관계없는 곳은 바꾸지 않는다.
+PROMPT;
+    }
+
+    /**
+     * 헤더·푸터 편집 — 블록·메뉴 대신 고를 파트의 원문과 템플릿 토큰을 싣는 좁은 프롬프트.
+     *
+     * @param array<string, mixed> $snapshot
+     * @param array<string, mixed> $tools
+     * @param array<string, array{group:string,target:string,input:string,summary:string}> $catalog
+     * @return array{system:string,user:string,schema:array<string,mixed>}
+     */
+    private function buildFrame(array $snapshot, string $request, string $part, array $tools, array $catalog): array
+    {
+        $current = $snapshot['frames'][$part] ?? null;
+        if (!in_array($part, ['header', 'footer'], true) || !is_array($current) || !isset($tools['frame.update'])) {
+            throw new \InvalidArgumentException('이 사이트에서는 AI 편집으로 헤더·푸터를 고칠 수 없습니다.');
+        }
+        $label = $part === 'header' ? '헤더' : '푸터';
+        $html = (string) ($current['html'] ?? '');
+        $css = (string) ($current['css'] ?? '');
+        if (mb_strlen($html) + mb_strlen($css) > self::FRAME_MAX_CHARS) {
+            throw new \InvalidArgumentException("{$label} 내용이 커서 AI 편집 창에서 한 번에 고칠 수 없습니다. 블록 에디터의 {$label} 편집에서 AI 를 써 주세요.");
+        }
+        $selected = array_values((array) ($snapshot['selected_assets'] ?? []));
+        $selectedIds = array_column($selected, 'asset_id');
+        $data = [
+            'editing' => $label,
+            'frame' => [
+                'part' => $part,
+                'source' => $current['source'] ?? 'skin',
+                'skin' => $current['skin'] ?? null,
+                'has_js' => (bool) ($current['has_js'] ?? false),
+                'has_unpublished_draft' => (bool) ($current['has_unpublished_draft'] ?? false),
+                'html' => $html,
+                'css' => $css,
+            ],
+            'tokens' => array_map(
+                static fn (array $t): array => ['name' => $t['name'] ?? '', 'kind' => $t['kind'] ?? '', 'label' => $t['label'] ?? ''],
+                array_values((array) ($snapshot['frames']['tokens'] ?? []))
+            ),
+            'site' => $snapshot['site'] ?? [],
+            'selected_assets' => array_map(self::asset(...), $selected),
+            'assets' => array_map(self::asset(...), array_slice(array_values(array_filter(
+                (array) ($snapshot['assets'] ?? []),
+                static fn (array $a): bool => !in_array($a['asset_id'] ?? null, $selectedIds, true)
+            )), 0, self::PROMPT_ASSETS)),
+            'tool_options' => array_filter(array_intersect_key((array) ($snapshot['tools'] ?? []), $tools), static fn (mixed $o): bool => $o !== []),
+        ];
+        $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $system = $this->frameSystem($part, $tools, $catalog);
+        $user = "운영자가 고치는 곳: 사이트 {$label}(모든 화면 공통)\n\n## 운영자 요청\n{$request}\n\n## 지금 {$label}와 사이트 정보(JSON)\n{$json}";
+        if (mb_strlen($system . $user) > self::PROMPT_BUDGET) {
+            throw new \InvalidArgumentException("{$label} 내용이 커서 AI 편집 창에서 한 번에 고칠 수 없습니다. 블록 에디터의 {$label} 편집에서 AI 를 써 주세요.");
+        }
+        return ['system' => $system, 'user' => $user, 'schema' => $this->schema(array_keys($tools))];
+    }
+
+    /**
+     * @param array<string, mixed> $tools
+     * @param array<string, array{group:string,target:string,input:string,summary:string}> $catalog
+     */
+    private function frameSystem(string $part, array $tools, array $catalog): string
+    {
+        $lines = [];
+        foreach (array_keys($tools) as $tool) {
+            $info = $catalog[$tool];
+            $lines[] = "- {$tool} target {$info['target']} input {$info['input']} — {$info['summary']}";
+        }
+        $label = $part === 'header' ? '헤더' : '푸터';
+        $required = $part === 'header'
+            ? '헤더는 <button id="mubloPanelToggle"> (모바일 메뉴 버튼)와 그 밖의 독립 줄 {{mobile_panel}} 이 꼭 한 쌍으로 있어야 하고, 가장 바깥 요소에 class "mublo-header" 를 둔다.'
+            : '푸터는 {{theme_switch}}(다크모드 전환)가 꼭 있어야 하고, 가장 바깥 요소에 class "mublo-footer" 를 둔다.';
+        $max = SiteEditProtocol::MAX_OPERATIONS;
+        return <<<PROMPT
+너는 Mublo 사이트 편집 도우미다. 운영자의 요청을 사이트 "변경안"으로 바꾼다. 지금은 사이트 {$label}(모든 화면 공통)를 고친다.
+변경안은 서버가 검증하고 운영자가 미리본 뒤 적용한다. 너는 저장하지 않는다.
+
+## 출력
+- reply: 운영자에게 보여 줄 한국어 설명 1~3문장(무엇을 바꾸는지, 못 하는 부분이 있으면 그 이유).
+- summary: 변경 묶음 제목(60자 이내).
+- operations: 순서대로 실행할 작업(최대 {$max}개). 바꿀 게 없거나 요청을 할 수 없으면 빈 배열.
+  - op_id: op_01, op_02 … 순서대로.
+  - tool: 아래 도구 이름.
+  - note: 운영자에게 보여 줄 이 작업 한 줄 설명.
+  - target_json, input_json: 도구의 target·input 을 JSON 객체 문자열로(예: "{\\"part\\":\\"{$part}\\"}", 비었으면 "{}").
+
+## 도구
+{$this->joinLines($lines)}
+
+## 규칙
+- frame.html·frame.css 가 지금 {$label}다. 고칠 때는 frame.update target {"part":"{$part}"} 의 html_draft 에 고친 **전체** HTML 과 CSS 를 준다. 바꾸지 않는 부분도 빠짐없이 그대로 넣는다.
+  frame.source 가 skin 이면 html 은 지금 스킨의 기본 틀이고 css 는 비어 있다. 이 틀의 클래스(mublo-header__… 등)를 지키면 스킨 스타일이 그대로 적용되니, 필요한 부분만 바꾸고 새 모양은 새 클래스와 css 로 더한다.
+- {$required}
+- {{이름}} 토큰은 tokens 에 있는 것만 쓴다. kind 가 slot 인 토큰(메뉴·검색·로그인 영역 등)은 다른 글자 없이 따로 선 줄에, variable 인 토큰(사이트 이름·회사 정보 등)은 글자 안이나 alt·title·aria-label·placeholder·href 속성에만 쓴다.
+  메뉴 항목·로그인 영역은 토큰이 그려 준다. 메뉴 이름·순서는 여기서 고치지 않는다(reply 로 블록 에디터 메뉴 편집을 안내).
+- 정적 HTML 과 CSS 만 쓴다. script·on* 속성·form·input·svg·iframe 은 저장할 때 빠진다. 이미지 src 는 /storage/ 경로나 {{logo_url}}·{{logo_mobile_url}} 만.
+- CSS 는 서버가 .mublo-frame-{$part} 안으로 범위를 제한한다. html·body·:root 같은 바깥 선택자는 빠지니 클래스로 고른다. 모바일에서도 깨지지 않게.
+- frame.has_js 가 true 면 운영자 스크립트가 지금 id·클래스에 기대고 있을 수 있다. 꼭 필요하지 않으면 id·클래스 이름을 바꾸지 않는다.
+- "스킨으로 되돌려 줘"·"원래대로" 는 frame.revert.
+- 로고 그림은 site.images(selected_assets·assets 의 asset_id), 사이트 이름은 site.update, 상호·연락처 등은 company.update 로 바꾼다. {$label}에는 토큰으로 이미 보인다.
 - 요청이 모호하면 가장 작은 변경으로 하고 reply 에 가정을 적는다. 요청과 관계없는 곳은 바꾸지 않는다.
 PROMPT;
     }

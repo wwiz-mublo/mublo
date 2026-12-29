@@ -47,18 +47,22 @@ final class SiteEditPlanner
      *     preview_token:?string, expires_at:?string, warnings:list<string>, model:string
      * }
      * @param list<int> $assetIds 운영자가 이 요청에 고른 이미지 자료(최대 MAX_SELECTED_ASSETS개). AI 에는 id·제목·크기만 간다
+     * @param string $frame 편집 대상 — '' 이면 보고 있는 화면(블록·메뉴·설정), 'header'·'footer' 면 그 프레임
      * @throws \InvalidArgumentException 요청·화면이 상한을 넘음, 고른 이미지가 없거나 너무 많음
      * @throws \RuntimeException AI 설정이 없거나 AI 호출 실패
      * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException 변경안이 거절됨
      */
-    public function plan(int $domainId, SiteEditActor $actor, string $request, string $focus, array $assetIds = []): array
+    public function plan(int $domainId, SiteEditActor $actor, string $request, string $focus, array $assetIds = [], string $frame = ''): array
     {
+        if (!in_array($frame, ['', 'header', 'footer'], true)) {
+            throw new \InvalidArgumentException('편집 대상은 화면·헤더·푸터 중 하나입니다.');
+        }
         if (!$this->ai->isAvailable($domainId)) {
             throw new \RuntimeException('AI 설정에서 API 키를 등록하고 기능을 켜 주세요.');
         }
         $snapshot = $this->snapshots->build($domainId, $actor);
         $snapshot['selected_assets'] = $this->selectedAssets($domainId, $assetIds);
-        $prompt = $this->prompts->build($snapshot, $request, $focus, $this->engine->toolCatalog());
+        $prompt = $this->prompts->build($snapshot, $request, $focus, $this->engine->toolCatalog(), $frame);
         $response = $this->ai->generate($domainId, new AiRequest($prompt['system'], $prompt['user'], $prompt['schema']));
         $answer = $response->getData();
 
@@ -71,6 +75,7 @@ final class SiteEditPlanner
                 throw self::unreadable($index);
             }
             $opId = (string) ($operation['op_id'] ?? '');
+            self::assertFrameScope((string) ($operation['tool'] ?? ''), $operation['target_json'] ?? null, $frame, $index);
             $operations[] = [
                 'op_id' => $opId,
                 'tool' => (string) ($operation['tool'] ?? ''),
@@ -107,6 +112,25 @@ final class SiteEditPlanner
             'expires_at' => $preview['expires_at'],
             'warnings' => $preview['warnings'],
         ] + $result;
+    }
+
+    /**
+     * 헤더·푸터 도구는 운영자가 고른 파트에만 — 프롬프트에 원문을 싣지 않은 파트를 AI 가 짐작으로 덮어쓰지 않게 한다.
+     *
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    private static function assertFrameScope(string $tool, mixed $targetJson, string $frame, int $index): void
+    {
+        if (!in_array($tool, SiteEditPromptBuilder::FRAME_TOOLS, true)) {
+            return;
+        }
+        $part = self::object($targetJson, $index)['part'] ?? null;
+        if ($frame === '' || $part !== $frame) {
+            throw SiteEditRejection::of(
+                SiteEditErrorCode::OPERATION_INVALID,
+                '헤더·푸터는 편집 대상에서 그 파트를 고른 뒤에만 고칠 수 있습니다.'
+            );
+        }
     }
 
     /** @return array<string, mixed> */
