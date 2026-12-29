@@ -25,6 +25,8 @@ use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 use Mublo\Service\Frame\DomainFrameService;
 use Mublo\Contract\Frame\FrameDraftInterface;
 use Mublo\Core\Rendering\ThemeSkinPolicy;
+use Mublo\Service\Member\Policy\PolicyDraftBuilder;
+use Mublo\Service\Member\PolicyService;
 
 /**
  * 변경안을 쓰기 위한 사이트 요약(snapshot) — 앱의 AI 가 이것만 보고 변경안을 만든다.
@@ -48,7 +50,10 @@ final class SiteSnapshotBuilder
         private readonly ?AiAssetService $assets = null,
         // 없으면 frames 를 싣지 않는다.
         private readonly ?DomainFrameService $frames = null,
-        private readonly ?FrameDraftInterface $frameDrafts = null
+        private readonly ?FrameDraftInterface $frameDrafts = null,
+        // 없으면 policies·policy_facts 를 싣지 않는다.
+        private readonly ?PolicyService $policies = null,
+        private readonly ?PolicyDraftBuilder $policyDrafts = null
     ) {
     }
 
@@ -73,6 +78,9 @@ final class SiteSnapshotBuilder
             'assets' => $this->assets?->listImages($domainId) ?? [],
             // 헤더·푸터 현재 내용(frame.update 로 고칠 원문)과 쓸 수 있는 템플릿 토큰.
             ...($this->frames !== null ? ['frames' => $this->frames($domainId)] : []),
+            // 약관 목록(본문 없이)과 표준 초안에 비어 있는 회사 정보 — policy.update·policy.add, company.update 로 채울 것.
+            ...($this->policies !== null ? ['policies' => $this->policies($domainId)] : []),
+            ...($this->policyDrafts !== null ? ['policy_facts' => ['missing' => $this->policyFacts($domainId)]] : []),
             'blocks' => $this->blocks($domainId, $placements),
             'menus' => array_map([$this, 'menu'], $placements),
             'boards' => $this->boards($domainId),
@@ -82,6 +90,39 @@ final class SiteSnapshotBuilder
             // 칸 display 의 키별 값 범위 — 타입의 display 목록에 있는 키만 쓴다.
             'display_fields' => BlockDisplayOptions::describe(array_fill_keys(array_keys(BlockDisplayOptions::KEYS_BY_CAPABILITY), true)),
         ];
+    }
+
+    /**
+     * 약관 — 본문은 크므로 글자 수만. is_placeholder 는 도메인을 만들 때 넣은 기본 껍데기 그대로인지.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function policies(int $domainId): array
+    {
+        return array_map(fn (\Mublo\Entity\Member\Policy $p): array => [
+            'policy_id' => $p->getPolicyId(),
+            'type' => $p->getPolicyType()->value,
+            'slug' => $p->getSlug(),
+            'title' => $p->getPolicyTitle(),
+            'version' => $p->getPolicyVersion(),
+            'is_active' => $p->isActive(),
+            'is_required' => $p->isRequired(),
+            'show_in_register' => $p->showInRegister(),
+            'chars' => mb_strlen(trim(strip_tags($p->getPolicyContent()))),
+            'is_placeholder' => $this->policies?->isPlaceholder($p) ?? false,
+            'standard_draft' => PolicyDraftBuilder::supports($p->getPolicyType()),
+        ], $this->policies?->getAllByDomain($domainId) ?? []);
+    }
+
+    /** @return list<array{field:string,label:string}> */
+    private function policyFacts(int $domainId): array
+    {
+        try {
+            return $this->policyDrafts?->missingFacts($domainId) ?? [];
+        } catch (\Throwable $e) {
+            error_log('[SiteSnapshot] policy facts failed: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /**

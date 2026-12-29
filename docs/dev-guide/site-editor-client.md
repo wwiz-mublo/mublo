@@ -101,6 +101,7 @@ $container->get(ContractRegistry::class)->bind(
 - **ID 는 스냅샷에서만** 쓴다. 블록 행은 `row_id`, 메뉴는 `placement_id`, 게시판은 `board_id` 다. 같은 변경안 안에서 새로 만든 것은 `{"$ref": "op_01.result.…"}` 로 가리킨다.
 - **HTML 칸**은 `html_draft` 의 `html`·`css` 로 완성본을 준다. 서버가 스크립트와 위험 속성을 거른다. 스크립트가 필요한 화면은 블록 HTML 로 만들 수 없다.
 - **헤더·푸터**는 `snapshot.frames` 의 `html`·`css` 와 `tokens` 를 주고 고친 전체를 `frame.update` 의 `html_draft` 로 받는다. 헤더의 `button#mubloPanelToggle`+`{{mobile_panel}}`, 푸터의 `{{theme_switch}}` 를 지키라고 알려 준다(빠지면 거절). 헤더·푸터는 크니 요청이 헤더·푸터를 바꿀 때만 넣는 편이 낫다.
+- **약관**(이용약관·개인정보처리방침)은 AI 에게 본문을 쓰게 하지 말고 `policy.update`·`policy.add` 의 `standard_draft: true` 를 쓰게 한다. 업종 문구만 `append` 로 받는다. `snapshot.policy_facts.missing` 이 있으면 운영자에게 값을 물어 `company.update` 를 앞에 넣는다(값을 지어내지 않게).
 - 스냅샷이 크면 요청과 관계있는 부분(그 화면의 자리, 메뉴 트리)만 추려 줘도 된다. 검증은 서버가 전체 상태로 한다.
 
 ## 4. 앱이 믿어도 되는 것

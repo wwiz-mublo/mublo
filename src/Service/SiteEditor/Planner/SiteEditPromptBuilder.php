@@ -134,6 +134,9 @@ final class SiteEditPromptBuilder
   *_preview 는 본문 앞부분만이다. 본문(답변 등)을 고칠 때는 새 본문 전체를 준다. truncated 가 true 면 목록 일부만 보인다.
 - 이미지(site.images)는 selected_assets·assets 에 있는 asset_id 로만 지정한다. 이미지 내용은 볼 수 없으니 제목·크기로 고르고, 맞는 자료가 없으면 바꾸지 말고 reply 에 이미지를 골라 달라고 적는다.
   selected_assets 는 운영자가 이번 요청에 고른 이미지다. "이 이미지"·"이걸로" 는 이것을 가리킨다.
+- 약관(policy.*): 이용약관·개인정보처리방침 본문은 직접 쓰지 말고 standard_draft: true 로 서버의 표준 초안을 쓴다(policies 의 type 이 terms·privacy).
+  업종에 맞는 문구를 더할 때만 append 에 짧은 HTML 을 준다. 그 밖의 약관은 본문을 볼 수 없으니 고치지 말고 reply 에 관리자 약관 화면을 안내한다.
+  policy_facts.missing 에 회사 정보가 있으면 같은 변경안에서 company.update 로 먼저 채우거나(운영자가 값을 알려 줬을 때만), reply 에 채워야 할 항목을 적는다. 값을 지어내지 않는다.
 - 선택지(tool_options)가 있는 값(스킨·레이아웃·게시판 그룹 등)은 그 안에서만 고른다.
 - 요청이 모호하면 가장 작은 변경으로 하고 reply 에 가정을 적는다. 요청과 관계없는 곳은 바꾸지 않는다.
 PROMPT;
@@ -305,6 +308,11 @@ PROMPT;
             'menus' => $menus,
             'boards' => $boards,
             'extensions' => self::extensions($snapshot['extensions'] ?? []),
+            ...(is_array($snapshot['policies'] ?? null) ? ['policies' => array_map(
+                static fn (array $p): array => array_intersect_key($p, array_flip(['policy_id', 'type', 'title', 'version', 'is_active', 'chars', 'is_placeholder'])),
+                $snapshot['policies']
+            )] : []),
+            ...(is_array($snapshot['policy_facts'] ?? null) ? ['policy_facts' => $snapshot['policy_facts']] : []),
             'selected_assets' => array_map(self::asset(...), $selected),
             'assets' => array_map(self::asset(...), array_slice(array_values(array_filter(
                 (array) ($snapshot['assets'] ?? []),

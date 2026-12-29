@@ -33,6 +33,8 @@ class PolicyService implements PolicyQueryInterface
         PolicyRepository $policyRepository,
         private readonly PolicyRevisionRepository $revisionRepository,
         private readonly ?SiteMutationRecorderInterface $mutationRecorder = null,
+        // 사이트 편집 미리보기 — 화면용 읽기만 덮는다(쓰기와 findById 는 늘 운영 값).
+        private readonly ?PolicyReadOverlay $readOverlay = null,
     )
     {
         $this->policyRepository = $policyRepository;
@@ -118,6 +120,9 @@ class PolicyService implements PolicyQueryInterface
      */
     public function getActiveByDomain(int $domainId): array
     {
+        if ($this->readOverlay?->has($domainId)) {
+            return $this->previewed($domainId, static fn (Policy $p): bool => $p->isActive());
+        }
         return $this->policyRepository->getActiveByDomain($domainId);
     }
 
@@ -128,7 +133,31 @@ class PolicyService implements PolicyQueryInterface
      */
     public function getRegisterPolicies(int $domainId): array
     {
+        if ($this->readOverlay?->has($domainId)) {
+            return $this->previewed($domainId, static fn (Policy $p): bool => $p->isActive() && $p->showInRegister());
+        }
         return $this->policyRepository->getRegisterPolicies($domainId);
+    }
+
+    /**
+     * 미리보기 덮개를 씌운 도메인 정책 중 조건에 맞는 것 — 운영 목록과 같은 순서(sort_order, policy_id).
+     *
+     * @param callable(Policy): bool $filter
+     * @return list<Policy>
+     */
+    private function previewed(int $domainId, callable $filter): array
+    {
+        $policies = array_values(array_filter(
+            $this->readOverlay?->merge($domainId, $this->policyRepository->getAllByDomain($domainId)) ?? [],
+            $filter
+        ));
+        usort($policies, static function (Policy $a, Policy $b): int {
+            // 새 정책(음수 임시 ID)은 같은 순서값이면 뒤로
+            $ida = $a->getPolicyId() < 0 ? PHP_INT_MAX + $a->getPolicyId() : $a->getPolicyId();
+            $idb = $b->getPolicyId() < 0 ? PHP_INT_MAX + $b->getPolicyId() : $b->getPolicyId();
+            return [$a->getSortOrder(), $ida] <=> [$b->getSortOrder(), $idb];
+        });
+        return $policies;
     }
 
     /**
@@ -144,6 +173,14 @@ class PolicyService implements PolicyQueryInterface
      */
     public function findBySlug(int $domainId, string $slug): ?Policy
     {
+        if ($this->readOverlay?->has($domainId)) {
+            foreach ($this->readOverlay->merge($domainId, $this->policyRepository->getAllByDomain($domainId)) as $policy) {
+                if ($policy->getSlug() === $slug) {
+                    return $policy;
+                }
+            }
+            return null;
+        }
         return $this->policyRepository->findBySlug($domainId, $slug);
     }
 
@@ -191,7 +228,7 @@ class PolicyService implements PolicyQueryInterface
 
     public function findDocument(int $domainId, int $policyId): ?PolicyDocument
     {
-        $policy = $this->findById($policyId);
+        $policy = $this->readOverlay?->get($domainId, $policyId) ?? $this->findById($policyId);
         if ($policy === null || $policy->getDomainId() !== $domainId) {
             return null;
         }
@@ -552,6 +589,84 @@ class PolicyService implements PolicyQueryInterface
             $this->recordPolicy($context, $policyId);
             return Result::success('정책이 보관되었습니다.');
         });
+    }
+
+    // =========================================================================
+    // 사이트 편집 되돌리기
+    // =========================================================================
+
+    /**
+     * 사이트 편집이 고친 정책을 이전 값으로 되돌리고, 그 뒤에 만든 개정본을 지운다.
+     *
+     * 개정본은 (정책, 버전)마다 하나라서 지우지 않으면 같은 버전을 다시 쓸 수 없다. 그 개정본에 회원 동의가
+     * 생겼으면 동의 기록을 지킬 수 없으므로 되돌리지 않는다(reason=agreements).
+     *
+     * @param array<string, mixed> $values 정책 행 값(title·content·version·current_revision_id·is_active …)
+     */
+    public function restoreForSiteEdit(int $policyId, array $values, SiteMutationContext $mutationContext): Result
+    {
+        $policy = $this->policyRepository->findById($policyId);
+        if ($policy === null) {
+            return Result::failure('정책을 찾을 수 없습니다.', ['reason' => 'missing']);
+        }
+        $keep = (int) ($values['current_revision_id'] ?? 0);
+        $agreements = $this->revisionRepository->agreementCountAfter($policyId, $keep);
+        if ($agreements > 0) {
+            return Result::failure("새 개정본에 회원 동의 {$agreements}건이 생겨 되돌릴 수 없습니다.", ['reason' => 'agreements']);
+        }
+
+        return $this->mutate($policy->getDomainId(), $mutationContext, function (?SiteMutationContext $context) use ($policyId, $values, $keep): Result {
+            $this->policyRepository->update($policyId, $values);
+            $this->revisionRepository->deleteAfter($policyId, $keep);
+            $this->recordPolicy($context, $policyId);
+            return Result::success('정책을 되돌렸습니다.');
+        });
+    }
+
+    /**
+     * 사이트 편집이 만든 정책을 지운다(개정본 포함). 회원 동의가 생겼으면 지우지 않는다(reason=agreements).
+     */
+    public function removeForSiteEdit(int $policyId, SiteMutationContext $mutationContext): Result
+    {
+        $policy = $this->policyRepository->findById($policyId);
+        if ($policy === null) {
+            return Result::success('이미 없는 정책입니다.');
+        }
+        $agreements = $this->revisionRepository->agreementCountAfter($policyId, 0);
+        if ($agreements > 0) {
+            return Result::failure("이 정책에 회원 동의 {$agreements}건이 생겨 지울 수 없습니다.", ['reason' => 'agreements']);
+        }
+
+        return $this->mutate($policy->getDomainId(), $mutationContext, function (?SiteMutationContext $context) use ($policyId): Result {
+            $this->policyRepository->update($policyId, ['current_revision_id' => null]);
+            $this->revisionRepository->deleteAfter($policyId, 0);
+            $this->policyRepository->delete($policyId);
+            $this->recordPolicy($context, $policyId);
+            return Result::success('정책을 지웠습니다.');
+        });
+    }
+
+    /**
+     * 버전을 한 단계 올린다 — 마지막 숫자 마디에 1을 더한다(1.0 → 1.1, 1.9 → 1.10, 2 → 3). 숫자 마디가 없으면 ".1" 을 붙인다.
+     */
+    public static function nextVersion(string $version): string
+    {
+        $version = trim($version);
+        if (preg_match('/^(.*?)(\d+)$/', $version, $m) === 1) {
+            return $m[1] . ((int) $m[2] + 1);
+        }
+        return ($version === '' ? '1' : $version) . '.1';
+    }
+
+    /** 도메인을 만들 때 넣은 기본 껍데기 본문 그대로인지 */
+    public function isPlaceholder(Policy $policy): bool
+    {
+        foreach ($this->getDefaultPolicyDefinitions() as $def) {
+            if ($def['policy_type'] === $policy->getPolicyType()->value && trim($def['content']) === trim($policy->getPolicyContent())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // =========================================================================
@@ -929,6 +1044,17 @@ class PolicyService implements PolicyQueryInterface
 
         foreach ($policies as $policy) {
             $revision = $revisions[$policy->getPolicyId()] ?? null;
+            if ($this->readOverlay?->get($policy->getDomainId(), $policy->getPolicyId()) !== null) {
+                // 미리보기 값 — 아직 개정본이 없다. 동의는 쓰기 요청(운영 값)에서만 받으므로 ID 0 으로 둔다.
+                $revision = [
+                    'revision_id' => 0,
+                    'version' => $policy->getPolicyVersion(),
+                    'title' => $policy->getPolicyTitle(),
+                    'content' => $policy->getPolicyContent(),
+                    'content_hash' => hash('sha256', $policy->getPolicyContent()),
+                    'published_at' => date('Y-m-d H:i:s'),
+                ];
+            }
             if ($revision === null) {
                 continue;
             }

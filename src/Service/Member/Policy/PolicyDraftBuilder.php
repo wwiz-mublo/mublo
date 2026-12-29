@@ -127,6 +127,22 @@ class PolicyDraftBuilder
     }
 
     /**
+     * 이용약관·처리방침 초안에 들어갈 회사 정보 중 비어 있는 것(두 문서 합집합) — 사이트 편집 스냅샷용.
+     *
+     * @return list<array{field: string, label: string}>
+     */
+    public function missingFacts(int $domainId): array
+    {
+        $missing = [];
+        foreach ([PolicyType::TERMS, PolicyType::PRIVACY] as $type) {
+            foreach ($this->build($domainId, $type)['missing'] as $item) {
+                $missing[$item['field']] = $item;
+            }
+        }
+        return array_values($missing);
+    }
+
+    /**
      * 코어 회원 사실을 먼저, 켜진 확장의 사실을 키 순서로 합친다. 확장 하나가 실패해도 초안은 만든다.
      *
      * @param list<string> $notes

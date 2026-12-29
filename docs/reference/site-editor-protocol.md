@@ -103,6 +103,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `theme.apply` | `{}` | `{frame?, index?, member?, auth?, mypage?, policy?, search?}` |
 | `frame.update` | `{part: "header"\|"footer"}` | `{html_draft: {request, html, css}}` — 헤더·푸터 전체를 바꾸고 바로 게시한다. 아래 [헤더·푸터](#헤더푸터) |
 | `frame.revert` | `{part: "header"\|"footer"}` | `{}` — 파일 스킨으로 되돌린다. 편집 내용은 관리자 편집기에 초안으로 남는다 |
+| `policy.update` | `{policy: 정책ID}` | `{standard_draft?: true, content?: HTML, append?: HTML, title?, version?, is_active?}` — 약관 본문을 고친다. 아래 [약관](#약관) |
+| `policy.add` | `{}` | `{type: "terms"\|"privacy", standard_draft: true \| content: HTML, append?, title?, version?, is_active?}` — 그 종류의 정책이 없을 때만(보관한 것 포함). 결과는 `{policy_id, slug, url, version}` |
 | `board_group.add` | `{}` | `{group_slug, group_name}` |
 | `board.add` | `{group: 그룹ID}` | `{board_slug, board_name, 설정?}` |
 | `board.update` | `{board: 게시판ID}` | `{board_name?, board_description?, group_id?, list_level?, read_level?, write_level?, …, board_skin?, per_page?, use_comment?, is_active?}` |
@@ -199,6 +201,18 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 - 되돌리면 적용 전 행(초안 포함)과 게시 상태로 돌아간다. 적용 뒤 운영자가 편집기에서 **게시**했으면 거절하고, 초안만 저장했으면 그 초안은 남기고 되돌린다.
 - 결과는 `{part, source: "override"|"skin"}`. 자원은 `frame:header`·`frame:footer` 다.
 
+### 약관
+
+`policy.*` 는 관리자 **약관/정책 관리**와 같은 저장 경로를 쓴다. 본문·제목이 바뀔 때마다 새 개정본이 생기고, 그 뒤 가입하는 회원은 새 개정본에 동의한다.
+
+- **이용약관·개인정보처리방침은 `standard_draft: true` 를 쓴다.** 서버가 코어의 표준 문구에 회사 정보(치환 변수 `{#회사명}` 등)와 이 사이트에서 켜진 기능이 처리하는 항목(회원 가입 항목·게시판 등)을 채운다. AI 가 법률 문서를 새로 쓰지 않는다. 관리자 화면의 "표준 초안 불러오기"와 같은 결과다.
+- 업종에 맞는 문구는 `append`(HTML, 10,000자 이하)로 본문 끝에 덧붙인다. `content` 는 본문 전체를 바꾼다(100,000자 이하). 둘 다 FAQ 답변과 같은 정화를 거친다. `standard_draft` 와 `content` 는 함께 쓸 수 없다. 그 밖의 약관(마케팅·위치정보·커스텀)은 표준 초안이 없다.
+- 표준 초안에 회사 정보가 비어 있으면 그 자리에 `【입력 필요: …】` 가 들어가고 `warnings` 로 알린다. `snapshot.policy_facts.missing` 을 보고 같은 변경안에서 `company.update` 를 **먼저** 넣으면 초안이 그 값을 쓴다.
+- `version` 을 주지 않으면 본문·제목이 바뀔 때 한 단계 올린다(1.0 → 1.1). 주면 지금 버전보다 높아야 한다.
+- 언제나 "법률 자문이 아닌 초안" 경고가 붙고, 이용약관이면 시행 7일 전(불리한 변경은 30일 전) 공지 경고도 붙는다. 기존 회원 재동의나 공지 발송은 하지 않는다.
+- 되돌리면 이전 제목·본문·버전으로 돌아가고 이 묶음이 만든 개정본은 지운다. `policy.add` 는 정책을 지운다. **그 사이 새 개정본에 회원 동의가 생겼으면 거절**한다(동의 기록은 지울 수 없다).
+- 삭제·필수 동의·가입 화면 표시·주소(slug)는 도구에 없다. 자원은 `policy:{policy_id}` 다.
+
 ### 막혀 있는 것
 
 - include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
@@ -217,6 +231,8 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 | `site.images` | `{logo_pc, logo_mobile, favicon, app_icon, og_image}` — 지금 쓰는 이미지 주소, 없으면 `null` |
 | `assets` | 이미지 자료 최근 50개(`GET assets` 와 같은 모양). `site.images` 의 `asset_id` 는 여기서 고른다 |
 | `frames` | `{header, footer, tokens}`. 파트마다 `{source: "override"\|"skin", skin, html, css, has_js, has_unpublished_draft, chars}` — 게시본이 있으면 그 원문, 없으면 지금 프레임 스킨의 시드. 스크립트 본문은 싣지 않는다. `tokens[]` 는 `{name, kind: "variable"\|"slot", label, source}` |
+| `policies[]` | `{policy_id, type, slug, title, version, is_active, is_required, show_in_register, chars, is_placeholder, standard_draft}` — 본문은 싣지 않는다. `is_placeholder` 는 사이트를 만들 때 넣은 기본 껍데기 그대로인지, `standard_draft` 는 표준 초안을 쓸 수 있는 종류인지 |
+| `policy_facts` | `{missing: [{field, label}]}` — 표준 초안에 들어갈 회사 정보 중 비어 있는 것. `field` 는 `company.update` 의 키(`site_title` 은 `site.update`) |
 | `blocks.positions` | 쓸 수 있는 위치 이름 |
 | `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
 | `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`, `is_active`, `settings` — page.update 로 고칠 수 있는 값)와 그 행 |
@@ -247,6 +263,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 - 배너를 고치거나 만든 묶음은 그 배너를 쓰는 배너 블록에서 보인다. 미리보기에서 새 배너의 ID 는 임시 값이 아니라 그 묶음의 배너 칸 `items` 가 가리키는 값이다(적용하면 새 ID 를 받는다).
 - 로고·파비콘·공유 이미지를 바꾼 묶음은 모든 화면에서 보인다(파비콘은 브라우저가 캐시해 늦게 바뀔 수 있다).
 - 헤더·푸터를 바꾼 묶음은 모든 화면에서 보인다(자체 프레임을 쓰는 패키지 화면은 빼고).
+- 약관을 고치거나 만든 묶음은 `/policy/view/{slug}` 와 회원가입 동의 화면에서 보인다. 쓰기 요청(가입 제출)은 운영 약관으로 처리한다.
 - 팝업을 고친 묶음은 메인 화면(`/`)에서 보인다. 브라우저에서 그 팝업을 “안 보기”로 닫았다면 미리보기에서도 안 보일 수 있다.
 - 미리보기는 다시 부를 수 있다(새 토큰, 그 시점 기준으로 다시 계산).
 
