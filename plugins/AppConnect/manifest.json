@@ -10,6 +10,6 @@
     "category": "infrastructure",
     "icon": "bi-plug",
     "requires": {
-        "core": ">=1.12.1"
+        "core": ">=1.13.0"
     }
 }
