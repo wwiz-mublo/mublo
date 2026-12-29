@@ -92,10 +92,12 @@ final class SiteEditPromptBuilder
 
 ## 규칙
 - ID 는 스냅샷에 있는 값만 쓴다. 블록 행은 row_id, 메뉴는 placement_id, 게시판은 board_id, 게시판 그룹은 group_id.
-- 같은 변경안에서 앞 작업이 만든 것은 {"\$ref":"op_01.result.row_id"} 처럼 가리킨다(블록 행 row_id, 메뉴 placement_id, 그룹 group_id, 게시판 board_id).
+- 같은 변경안에서 앞 작업이 만든 것은 {"\$ref":"op_01.result.row_id"} 처럼 가리킨다(블록 행 row_id, 페이지 page_id, 메뉴 placement_id, 그룹 group_id, 게시판 board_id).
 - 블록 자리(slot): {"position":"index"} 는 메인 화면 본문(메뉴 범위 없음). 다른 위치는 {"position":"topbar"}(모든 화면),
   {"position":"contenthead","menu":"__index__"}(메인 화면에서만), {"position":"left","menu":"메뉴코드"}(그 메뉴 화면에서만), 블록 페이지는 {"page_id":12}.
   새 블록은 운영자가 보고 있는 화면의 자리에 넣는다. 메인 화면이면 보통 {"position":"index"}, 블록 페이지면 그 page_id.
+- 새 블록 페이지: page.add(page_code 는 영문 소문자·숫자·하이픈, 주소 /p/page_code) 뒤에 block.add 의 slot {"page_id":{"\$ref":"op_01.result.page_id"}} 로 본문을 넣는다.
+  메인 메뉴에 보이려면 page.add 의 menu {"parent":null}(1차 메뉴) 또는 {"parent":배치ID} 를 준다. 같은 페이지를 menu.add 로 따로 넣지 않는다.
 - 순서(place): {"before":행ID} | {"after":행ID} | {"index":0}. 없으면 끝. 메뉴도 같다(placement_id 기준).
 - 블록 칸(columns, 1~4개): HTML 칸은 {"content_type":"html","html_draft":{"request":"무엇을 만드는지","html":"…","css":"…"}}.
   그 밖의 타입은 {"content_type":"타입","skin":"스킨","items":["아이템 id"],"display":{…},"config":{…}} 이고 content_types 의 규격을 따른다.
@@ -138,7 +140,12 @@ PROMPT;
             if (($page['slot']['page_id'] ?? null) === $where['page_id']) {
                 $slots[] = ['slot' => $page['slot'], 'rows' => array_map(fn (array $row): array => $this->row($row, $htmlLimit), (array) $page['rows'])];
             }
-            $pages[] = ['page_id' => $page['slot']['page_id'] ?? null, 'page_code' => $page['page_code'] ?? '', 'title' => $page['title'] ?? '', 'rows' => count((array) ($page['rows'] ?? []))];
+            $entry = ['page_id' => $page['slot']['page_id'] ?? null, 'page_code' => $page['page_code'] ?? '', 'title' => $page['title'] ?? '', 'is_active' => $page['is_active'] ?? null, 'rows' => count((array) ($page['rows'] ?? []))];
+            // 설정 전부는 보고 있는 페이지만 싣는다 — 다른 페이지는 page.update 로 고칠 때 이름·ID 만 있으면 된다.
+            if (($page['slot']['page_id'] ?? null) === $where['page_id'] && is_array($page['settings'] ?? null)) {
+                $entry['settings'] = $page['settings'];
+            }
+            $pages[] = $entry;
         }
 
         $menus = array_map(static fn (array $m): array => array_filter([

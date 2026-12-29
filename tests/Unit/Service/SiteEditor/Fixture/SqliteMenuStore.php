@@ -21,7 +21,7 @@ use Mublo\Infrastructure\Database\Database;
  */
 final class SqliteMenuStore implements SiteProvisioningInterface, MenuManagementInterface, MenuTreeManagementInterface
 {
-    private const FIELDS = ['label', 'url', 'target', 'visibility', 'min_level', 'show_on_pc', 'show_on_mobile', 'is_active', 'icon', 'is_system', 'provider_type'];
+    private const FIELDS = ['label', 'url', 'target', 'visibility', 'min_level', 'show_on_pc', 'show_on_mobile', 'is_active', 'icon', 'is_system', 'provider_type', 'provider_name'];
 
     private int $codeSeq = 0;
 

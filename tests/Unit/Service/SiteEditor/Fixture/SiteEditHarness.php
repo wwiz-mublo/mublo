@@ -14,6 +14,8 @@ use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Page\PageOperationHandler;
+use Mublo\Service\SiteEditor\Page\PageResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
 use Mublo\Service\SiteEditor\SiteEditActor;
@@ -29,6 +31,7 @@ final class SiteEditHarness
     public readonly Database $db;
     public readonly SqliteBlockStore $blocks;
     public readonly SqliteMenuStore $menus;
+    public readonly SqlitePageStore $pages;
     public readonly SqliteSiteSettings $settings;
     public readonly SqliteMutationRecorder $recorder;
     public readonly SiteEditEngine $engine;
@@ -38,15 +41,19 @@ final class SiteEditHarness
         $this->db = $db ?? SiteEditSqlite::create();
         $this->blocks = new SqliteBlockStore($this->db);
         $this->menus = new SqliteMenuStore($this->db);
+        $this->pages = new SqlitePageStore($this->db, $this->blocks);
+        $menuHandler = new MenuOperationHandler($this->menus, $this->menus, $this->menus);
         $this->settings = new SqliteSiteSettings($this->db);
         $this->recorder = new SqliteMutationRecorder($this->db);
         $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
             new BlockOperationHandler($this->blocks, new BlockColumnBuilder($skins ?? self::skins([]), self::passThroughHtml(), $registry)),
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
-            new MenuOperationHandler($this->menus, $this->menus, $this->menus),
+            $menuHandler,
             new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),
             new SiteConfigOperationHandler($this->settings),
             new SiteConfigResourceRestoreHandler($this->settings),
+            new PageOperationHandler($this->pages, $menuHandler),
+            new PageResourceRestoreHandler($this->pages),
             $registry
         ), $this->recorder);
     }

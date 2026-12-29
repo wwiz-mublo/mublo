@@ -43,7 +43,8 @@ final class BlockReadOverlay implements BlockReadOverlayInterface
 
     public function replacePageRows(int $domainId, int $pageId, array $rows): Result
     {
-        if ($pageId <= 0) {
+        // 음수는 미리보기가 새로 만든 페이지의 임시 ID 다(BlockPageReadOverlay).
+        if ($pageId === 0) {
             return Result::failure('미리보기 페이지 ID가 올바르지 않습니다.');
         }
         $normalized = $this->normalizeRows($domainId, $rows, static function (array $row) use ($pageId): array {

@@ -139,12 +139,58 @@ final class MenuOperationHandler implements SiteEditorOperationHandlerInterface
         };
     }
 
-    /** @param array<string, mixed> $input */
-    private function add(int $domainId, SiteMutationContext $mutation, MenuTreeSnapshot $before, ?MenuPlacementDescriptor $parent, array $input): SiteEditorOperationResult
+    /**
+     * page.add 의 menu 입력 — {parent: 배치ID|null, place?} — 을 검증한다.
+     *
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    public function assertPageMenu(mixed $menu, SiteEditContext $context): void
+    {
+        if (!is_array($menu) || !array_key_exists('parent', $menu) || array_diff(array_keys($menu), ['parent', 'place']) !== []) {
+            throw $this->invalid('page.add 의 menu 는 {parent: 배치ID|null, place?} 입니다.');
+        }
+        if ($menu['parent'] !== null && !ReferenceResolver::containsReference($menu['parent'])) {
+            MenuTreeSnapshot::read($this->tree, $context->domainId)->placement($menu['parent']);
+        }
+        if (array_key_exists('place', $menu) && !ReferenceResolver::containsReference($menu['place'])) {
+            $this->assertPlace($menu['place']);
+        }
+    }
+
+    /**
+     * 블록 페이지의 메뉴 항목을 만들어 트리에 놓는다 — menu.add 와 같은 저장·기록·되돌리기.
+     *
+     * 코어가 페이지를 만든 뒤 자동 등록하는 항목과 같은 모양(provider core/blockpage, url /p/코드)이라
+     * 커밋 뒤 자동 등록이 이 항목을 찾아 따로 만들지 않는다.
+     *
+     * @param array{parent: int|null, place?: array<string, int>} $menu
+     */
+    public function addPageMenu(int $domainId, SiteMutationContext $mutation, array $menu, string $label, string $url): SiteEditorOperationResult
+    {
+        $tree = MenuTreeSnapshot::read($this->tree, $domainId);
+        $input = ['label' => $label, 'url' => $url];
+        if (array_key_exists('place', $menu)) {
+            $input['place'] = $menu['place'];
+        }
+        return $this->add(
+            $domainId,
+            $mutation,
+            $tree,
+            $menu['parent'] === null ? null : $tree->placement($menu['parent']),
+            $input,
+            ['provider_type' => 'core', 'provider_name' => 'blockpage']
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @param array<string, string> $provider
+     */
+    private function add(int $domainId, SiteMutationContext $mutation, MenuTreeSnapshot $before, ?MenuPlacementDescriptor $parent, array $input, array $provider = ['provider_type' => 'core']): SiteEditorOperationResult
     {
         $parentCode = $parent?->pathCode;
         $values = array_intersect_key($input, array_flip(self::FIELDS));
-        $created = $this->ensure($this->provisioning->createMenuItem($domainId, $values + ['provider_type' => 'core'], $mutation));
+        $created = $this->ensure($this->provisioning->createMenuItem($domainId, $values + $provider, $mutation));
         $menuCode = (string) $created->get('menu_code');
         $itemId = (int) $created->get('item_id');
         $placed = $this->ensure($this->provisioning->placeMenuItem($domainId, $menuCode, $parentCode, $mutation));
