@@ -32,85 +32,91 @@ class VisitorStatsWidget extends AbstractDashboardWidget
         return 2;
     }
 
+    public function assets(): array
+    {
+        return self::chartAssets();
+    }
+
     public function render(): string
     {
         $domainId = $this->domainId ?? 1;
-        $today = date('Y-m-d');
-        $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $days = self::recentDays();
+        $dates = array_keys($days);
 
         try {
-            $todayData = $this->dailyRepo->findByDate($domainId, $today);
-            $yesterdayData = $this->dailyRepo->findByDate($domainId, $yesterday);
+            $rows = $this->dailyRepo->getRange($domainId, $dates[0], $dates[count($dates) - 1]);
         } catch (\Throwable $e) {
             return '<div class="text-muted text-center py-3">통계 테이블이 아직 생성되지 않았습니다.</div>';
         }
 
-        $visitors = (int) ($todayData['total_visitors'] ?? 0);
-        $pageviews = (int) ($todayData['total_pageviews'] ?? 0);
-        $newVisitors = (int) ($todayData['new_visitors'] ?? 0);
-        $prevVisitors = (int) ($yesterdayData['total_visitors'] ?? 0);
-
-        $changeIcon = '';
-        $changeText = '';
-        if ($prevVisitors > 0) {
-            $changePct = round(($visitors - $prevVisitors) / $prevVisitors * 100, 1);
-            if ($changePct > 0) {
-                $changeIcon = '<i class="bi bi-caret-up-fill text-success"></i>';
-                $changeText = '+' . $changePct . '%';
-            } elseif ($changePct < 0) {
-                $changeIcon = '<i class="bi bi-caret-down-fill text-danger"></i>';
-                $changeText = $changePct . '%';
-            }
-        } elseif ($visitors > 0) {
-            $changeIcon = '<i class="bi bi-caret-up-fill text-success"></i>';
-            $changeText = '신규';
+        $byDate = [];
+        foreach ($rows as $row) {
+            $byDate[(string) $row['visit_date']] = $row;
         }
+        $series = static fn(string $key): array => array_map(
+            static fn(string $date): int => (int) ($byDate[$date][$key] ?? 0),
+            $dates
+        );
+        $visitors = $series('total_visitors');
+        $pageviews = $series('total_pageviews');
+        $newVisitors = $series('new_visitors');
 
-        $items = [
-            ['label' => '방문자', 'key' => 'total_visitors', 'icon' => 'bi-people-fill', 'pastel' => 'pastel-icon-blue'],
-            ['label' => '페이지뷰', 'key' => 'total_pageviews', 'icon' => 'bi-eye-fill', 'pastel' => 'pastel-icon-green'],
-            ['label' => '신규 방문', 'key' => 'new_visitors', 'icon' => 'bi-person-plus-fill', 'pastel' => 'pastel-icon-sky'],
+        // 마지막 = 오늘, 그 앞 = 어제
+        $card = static fn(string $label, array $values, string $icon, string $pastel): array => [
+            'label' => $label,
+            'value' => number_format($values[6]),
+            'icon' => $icon,
+            'pastel' => $pastel,
+            'change' => self::changeHtml($values[6], $values[5]),
         ];
 
-        $values = [
-            'total_visitors' => $visitors,
-            'total_pageviews' => $pageviews,
-            'new_visitors' => $newVisitors,
-        ];
-        $prevValues = [
-            'total_visitors' => $prevVisitors,
-            'total_pageviews' => (int) ($yesterdayData['total_pageviews'] ?? 0),
-            'new_visitors' => (int) ($yesterdayData['new_visitors'] ?? 0),
-        ];
+        $html = self::statCards([
+            $card('방문자', $visitors, 'bi-people-fill', 'pastel-icon-blue'),
+            $card('페이지뷰', $pageviews, 'bi-eye-fill', 'pastel-icon-green'),
+            $card('신규 방문', $newVisitors, 'bi-person-plus-fill', 'pastel-icon-sky'),
+        ]);
 
-        $html = '<div class="d-flex flex-column gap-3">';
-        foreach ($items as $item) {
-            $current = $values[$item['key']];
-            $prev = $prevValues[$item['key']];
-
-            $changeHtml = '';
-            if ($prev > 0) {
-                $pct = round(($current - $prev) / $prev * 100, 1);
-                if ($pct > 0) {
-                    $changeHtml = '<span class="text-success" style="font-size:12px"><i class="bi bi-arrow-up-short"></i>' . $pct . '%</span>';
-                } elseif ($pct < 0) {
-                    $changeHtml = '<span class="text-danger" style="font-size:12px"><i class="bi bi-arrow-down-short"></i>' . abs($pct) . '%</span>';
-                }
-            } elseif ($current > 0) {
-                $changeHtml = '<span class="text-success" style="font-size:12px">NEW</span>';
-            }
-
-            $html .= '<div class="d-flex align-items-center gap-3 rounded-3 p-3 border border-light-subtle">';
-            $html .= '<div class="' . $item['pastel'] . ' rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width:40px;height:40px"><i class="bi ' . $item['icon'] . '" style="font-size:16px"></i></div>';
-            $html .= '<div class="flex-grow-1">';
-            $html .= '<div class="text-muted" style="font-size:12px">' . $item['label'] . '</div>';
-            $html .= '<div class="fw-bold" style="font-size:1.25rem;line-height:1.2">' . number_format($current) . '</div>';
-            $html .= '</div>';
-            $html .= '<div>' . $changeHtml . '</div>';
-            $html .= '</div>';
-        }
-        $html .= '</div>';
+        $html .= '<div data-mublo-chart-root>'
+            . '<div class="d-flex align-items-center mt-3 mb-1">'
+            . '<span class="text-muted" style="font-size:12px">최근 7일 추이</span>'
+            . '<div class="btn-group btn-group-sm ms-auto" role="group" aria-label="그래프 항목">'
+            . '<button type="button" class="btn btn-outline-secondary py-0 active" data-mublo-chart-view="visitors" aria-pressed="true">방문자</button>'
+            . '<button type="button" class="btn btn-outline-secondary py-0" data-mublo-chart-view="pageviews" aria-pressed="false">페이지뷰</button>'
+            . '</div></div>'
+            . self::chartCanvas([
+                'type' => 'line',
+                'labels' => array_values($days),
+                'view' => 'visitors',
+                'views' => [
+                    // 신규 방문은 방문자의 일부라 같은 축에 겹쳐 그린다
+                    'visitors' => [
+                        ['label' => '방문자', 'data' => $visitors, 'color' => '#3b82f6', 'fill' => true],
+                        ['label' => '신규 방문', 'data' => $newVisitors, 'color' => '#0ea5e9', 'dashed' => true],
+                    ],
+                    // 페이지뷰는 방문자의 몇 배라 따로 본다
+                    'pageviews' => [
+                        ['label' => '페이지뷰', 'data' => $pageviews, 'color' => '#10b981', 'fill' => true],
+                    ],
+                ],
+            ], '최근 7일 방문자·신규 방문·페이지뷰 추이')
+            . '</div>';
 
         return $html;
+    }
+
+    /** 어제 대비 증감(값 아래 작은 글씨). 어제가 0 이면 오늘 값이 있을 때만 NEW. */
+    private static function changeHtml(int $current, int $prev): string
+    {
+        if ($prev > 0) {
+            $pct = round(($current - $prev) / $prev * 100, 1);
+            if ($pct > 0) {
+                return '<div class="text-success" style="font-size:11px"><i class="bi bi-arrow-up-short" aria-hidden="true"></i>' . $pct . '% <span class="visually-hidden">어제보다 증가</span></div>';
+            }
+            if ($pct < 0) {
+                return '<div class="text-danger" style="font-size:11px"><i class="bi bi-arrow-down-short" aria-hidden="true"></i>' . abs($pct) . '% <span class="visually-hidden">어제보다 감소</span></div>';
+            }
+            return '';
+        }
+        return $current > 0 ? '<div class="text-success" style="font-size:11px">NEW</div>' : '';
     }
 }
