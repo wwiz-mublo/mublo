@@ -11,6 +11,9 @@ use Mublo\Service\AI\Provider\AiProviderFactory;
 /** @internal AiGatewayInterface의 Core 구현. */
 class CoreAiGateway implements AiGatewayInterface
 {
+    /** system+user 프롬프트 합계 상한(자). 비용·오남용 가드 — 사이트 편집 프롬프트 예산(SiteEditPromptBuilder::PROMPT_BUDGET)이 이 안에 든다. */
+    public const MAX_PROMPT_CHARS = 25000;
+
     public function __construct(
         private DomainAiConfigService $configService,
         private AiUsageRepository $usage,
@@ -35,8 +38,8 @@ class CoreAiGateway implements AiGatewayInterface
         if ($domainId < 1) throw new \InvalidArgumentException('유효한 도메인 ID가 필요합니다.');
         $system = trim($request->getSystemPrompt());
         $user = trim($request->getUserPrompt());
-        if ($system === '' || $user === '' || mb_strlen($system . $user) > 20000) {
-            throw new \InvalidArgumentException('AI 프롬프트는 비어 있지 않아야 하며 합계 20,000자 이하여야 합니다.');
+        if ($system === '' || $user === '' || mb_strlen($system . $user) > self::MAX_PROMPT_CHARS) {
+            throw new \InvalidArgumentException('AI 프롬프트는 비어 있지 않아야 하며 합계 ' . number_format(self::MAX_PROMPT_CHARS) . '자 이하여야 합니다.');
         }
         $schema = $request->getResponseSchema();
         $schemaJson = json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

@@ -22,6 +22,15 @@ use Mublo\Core\Rendering\AssetManager;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Contract\SiteEditor\ListItemsContentSchema;
 use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
+use Mublo\Contract\SiteEditor\SiteEditorOperationHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorPreviewOverlayInterface;
+use Mublo\Contract\SiteEditor\SiteEditorResourceRestoreHandlerInterface;
+use Mublo\Contract\SiteEditor\SiteEditorSnapshotSectionInterface;
+use Mublo\Contract\Site\SiteMutationRecorderInterface;
+use Mublo\Plugin\Faq\SiteEditor\FaqPreviewOverlay;
+use Mublo\Plugin\Faq\SiteEditor\FaqSiteEditHandler;
+use Mublo\Plugin\Faq\SiteEditor\FaqSiteEditRestoreHandler;
+use Mublo\Plugin\Faq\SiteEditor\FaqSiteEditSnapshot;
 use Mublo\Enum\Block\BlockContentKind;
 use Mublo\Infrastructure\Database\Database;
 use Mublo\Plugin\Faq\Block\FaqConfigForm;
@@ -59,11 +68,18 @@ class FaqProvider implements ExtensionProviderInterface, InstallableExtensionInt
             return new FaqConfigRepository($c->get(Database::class));
         });
 
-        // Service
+        // 사이트 편집 미리보기 — 미리보기 요청에서만 채워지고, 채워지면 FaqService 읽기가 미리보기 상태를 본다.
+        $container->singleton(FaqPreviewOverlay::class, fn($c) =>
+            new FaqPreviewOverlay($c->get(FaqRepository::class))
+        );
+
+        // Service — 저장은 사이트 변경 이력에 남는다(관리자 화면·사이트 편집 공통).
         $container->singleton(FaqService::class, function ($c) {
             return new FaqService(
                 $c->get(FaqRepository::class),
-                $c->get(EventDispatcher::class)
+                $c->get(EventDispatcher::class),
+                $c->has(SiteMutationRecorderInterface::class) ? $c->get(SiteMutationRecorderInterface::class) : null,
+                $c->get(FaqPreviewOverlay::class)
             );
         });
 
@@ -170,6 +186,35 @@ class FaqProvider implements ExtensionProviderInterface, InstallableExtensionInt
                 0,
                 'items 를 비우면 모든 분류의 FAQ 를 보여 준다.'
             )
+        );
+
+        // 사이트 편집 도구(faq_category.*·faq.*)·되돌리기·스냅샷 요약·미리보기.
+        // Closure = 지연 생성. 사이트 편집 요청이 아니면 만들어지지 않는다.
+        $contractRegistry->register(
+            SiteEditorOperationHandlerInterface::class,
+            'faq',
+            fn(): FaqSiteEditHandler => new FaqSiteEditHandler(
+                $container->get(FaqService::class),
+                $container->get(FaqRepository::class)
+            )
+        );
+        $contractRegistry->register(
+            SiteEditorResourceRestoreHandlerInterface::class,
+            'faq',
+            fn(): FaqSiteEditRestoreHandler => new FaqSiteEditRestoreHandler(
+                $container->get(FaqService::class),
+                $container->get(FaqRepository::class)
+            )
+        );
+        $contractRegistry->register(
+            SiteEditorSnapshotSectionInterface::class,
+            'faq',
+            fn(): FaqSiteEditSnapshot => new FaqSiteEditSnapshot($container->get(FaqRepository::class))
+        );
+        $contractRegistry->register(
+            SiteEditorPreviewOverlayInterface::class,
+            'faq',
+            fn(): FaqPreviewOverlay => $container->get(FaqPreviewOverlay::class)
         );
     }
 

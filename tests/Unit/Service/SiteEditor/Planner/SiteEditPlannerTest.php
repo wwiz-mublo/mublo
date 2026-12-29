@@ -175,6 +175,30 @@ final class SiteEditPlannerTest extends TestCase
         self::assertArrayHasKey('pc_style', $data['display_fields']['style']);
     }
 
+    public function testPromptBudgetFitsInsideTheAiGatewayLimit(): void
+    {
+        self::assertLessThan(\Mublo\Service\AI\CoreAiGateway::MAX_PROMPT_CHARS, SiteEditPromptBuilder::PROMPT_BUDGET);
+    }
+
+    public function testExtensionSectionsAreCappedAndMarkedTruncated(): void
+    {
+        $categories = array_map(static fn (int $c): array => [
+            'category_id' => $c,
+            'items' => array_map(static fn (int $i): array => ['faq_id' => $c * 100 + $i], range(1, 30)),
+        ], range(1, 70));
+        $snapshot = ['tools' => [], 'extensions' => ['faq' => ['url' => '/faq', 'categories' => $categories], 'popup' => ['popups' => [['popup_id' => 1]]]]];
+
+        $user = (new SiteEditPromptBuilder())->build($snapshot, 'FAQ 정리해줘', 'screen:main')['user'];
+        $data = json_decode(substr($user, (int) strpos($user, '{')), true);
+
+        $faq = $data['extensions']['faq'];
+        self::assertTrue($faq['truncated']);
+        self::assertCount(60, $faq['categories'], '목록 하나는 60개까지');
+        $entries = count($faq['categories']) + array_sum(array_map(static fn (array $c): int => count($c['items']), $faq['categories']));
+        self::assertLessThanOrEqual(120, $entries, '한 확장의 항목은 모두 합쳐 120개까지');
+        self::assertSame(['popups' => [['popup_id' => 1]]], $data['extensions']['popup'], '작은 요약은 그대로');
+    }
+
     public function testOnlyTheViewedPageCarriesItsSettings(): void
     {
         $page = static fn (int $id, string $code): array => [

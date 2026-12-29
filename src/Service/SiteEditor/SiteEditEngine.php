@@ -301,7 +301,17 @@ final class SiteEditEngine
     public function availableTools(int $domainId, SiteEditActor $actor): array
     {
         $context = new SiteEditContext($domainId, '00000000-0000-4000-8000-000000000000', $this->contextSnapshot($domainId, $actor));
-        return $this->handlers->availableTools(array_keys(SiteEditProtocol::TOOLS), $context);
+        return $this->handlers->availableTools(array_keys($this->handlers->catalog()), $context);
+    }
+
+    /**
+     * 프로토콜이 아는 도구 설명 — 코어 카탈로그 + 패키지·플러그인이 알린 도구.
+     *
+     * @return array<string, array{group:string,target:string,input:string,summary:string}>
+     */
+    public function toolCatalog(): array
+    {
+        return $this->handlers->catalog();
     }
 
     public function currentSiteRevision(int $domainId): int

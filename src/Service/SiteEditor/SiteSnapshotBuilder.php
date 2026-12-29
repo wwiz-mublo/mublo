@@ -13,6 +13,7 @@ use Mublo\Contract\Menu\MenuPlacementDescriptor;
 use Mublo\Contract\Menu\MenuTreeManagementInterface;
 use Mublo\Core\Block\BlockDisplayOptions;
 use Mublo\Core\Block\BlockRegistry;
+use Mublo\Contract\SiteEditor\SiteEditorSnapshotSectionInterface;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Service\Block\BlockRowService;
 use Mublo\Service\Domain\DomainSettingsService;
@@ -58,11 +59,35 @@ final class SiteSnapshotBuilder
             'blocks' => $this->blocks($domainId, $placements),
             'menus' => array_map([$this, 'menu'], $placements),
             'boards' => $this->boards($domainId),
+            'extensions' => $this->extensions($domainId),
             'tools' => $this->engine->availableTools($domainId, $actor),
             'content_types' => $this->contentTypes($domainId),
             // 칸 display 의 키별 값 범위 — 타입의 display 목록에 있는 키만 쓴다.
             'display_fields' => BlockDisplayOptions::describe(array_fill_keys(array_keys(BlockDisplayOptions::KEYS_BY_CAPABILITY), true)),
         ];
+    }
+
+    /**
+     * 확장이 등록한 스냅샷 덩어리(SiteEditorSnapshotSectionInterface) — key → 데이터. 없으면 빈 객체.
+     *
+     * 한 확장이 실패해도 나머지 스냅샷은 그대로 낸다.
+     */
+    private function extensions(int $domainId): array|\stdClass
+    {
+        $sections = [];
+        foreach ($this->contracts->keys(SiteEditorSnapshotSectionInterface::class) as $name) {
+            try {
+                $section = $this->contracts->get(SiteEditorSnapshotSectionInterface::class, $name);
+                if (!$section instanceof SiteEditorSnapshotSectionInterface || preg_match('/^[a-z0-9_]{1,40}$/D', $section->key()) !== 1) {
+                    continue;
+                }
+                $sections[$section->key()] = $section->snapshot($domainId);
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+        ksort($sections);
+        return $sections === [] ? new \stdClass() : $sections;
     }
 
     /**

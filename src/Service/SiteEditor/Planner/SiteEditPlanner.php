@@ -49,7 +49,7 @@ final class SiteEditPlanner
         if (!$this->ai->isAvailable($domainId)) {
             throw new \RuntimeException('AI 설정에서 API 키를 등록하고 기능을 켜 주세요.');
         }
-        $prompt = $this->prompts->build($this->snapshots->build($domainId, $actor), $request, $focus);
+        $prompt = $this->prompts->build($this->snapshots->build($domainId, $actor), $request, $focus, $this->engine->toolCatalog());
         $response = $this->ai->generate($domainId, new AiRequest($prompt['system'], $prompt['user'], $prompt['schema']));
         $answer = $response->getData();
 

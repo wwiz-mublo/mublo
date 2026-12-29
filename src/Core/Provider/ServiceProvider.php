@@ -448,7 +448,8 @@ class ServiceProvider
                 $c->get(ContractRegistry::class),
                 static fn (Context $context) => $c->get(ContextBuilder::class)->reapplyThemeOverlay($context),
                 $c->get(\Mublo\Service\Block\BlockPageReadOverlay::class),
-                $c->get(\Mublo\Contract\Block\BlockPageMutationInterface::class)
+                $c->get(\Mublo\Contract\Block\BlockPageMutationInterface::class),
+                $c->get(BlockRenderService::class)
             )
         );
         $container->singleton(

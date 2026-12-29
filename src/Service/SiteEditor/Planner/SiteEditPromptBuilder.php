@@ -18,8 +18,8 @@ use Mublo\Service\SiteEditor\SiteEditProtocol;
  */
 final class SiteEditPromptBuilder
 {
-    /** CoreAiGateway 의 system+user 합계 상한(20,000자)에서 여유를 뺀 값. */
-    public const PROMPT_BUDGET = 19000;
+    /** CoreAiGateway::MAX_PROMPT_CHARS(system+user 합계 상한)에서 여유를 뺀 값. */
+    public const PROMPT_BUDGET = 24000;
     public const MAX_REQUEST_LENGTH = 2000;
     /** 칸 HTML 을 이 길이씩 줄여 가며 상한에 맞춘다. 0 이면 내용 없이 구조만. */
     private const HTML_LIMITS = [4000, 1500, 600, 0];
@@ -27,17 +27,19 @@ final class SiteEditPromptBuilder
 
     /**
      * @param array<string, mixed> $snapshot SiteSnapshotBuilder::build() 결과
+     * @param array<string, array{group:string,target:string,input:string,summary:string}> $catalog 도구 설명(SiteEditEngine::toolCatalog())
      * @return array{system:string,user:string,schema:array<string,mixed>}
      * @throws \InvalidArgumentException 요청이 비었거나 너무 길 때, 화면이 너무 커서 상한에 못 넣을 때
      */
-    public function build(array $snapshot, string $request, string $focus): array
+    public function build(array $snapshot, string $request, string $focus, array $catalog = SiteEditProtocol::TOOLS): array
     {
         $request = trim($request);
         if ($request === '' || mb_strlen($request) > self::MAX_REQUEST_LENGTH) {
             throw new \InvalidArgumentException('요청은 1자 이상 ' . number_format(self::MAX_REQUEST_LENGTH) . '자 이하로 적어 주세요.');
         }
         $tools = is_array($snapshot['tools'] ?? null) ? $snapshot['tools'] : [];
-        $system = $this->system(array_keys($tools));
+        $tools = array_intersect_key($tools, $catalog);
+        $system = $this->system($tools, $catalog);
         foreach (self::HTML_LIMITS as $limit) {
             $user = $this->user($snapshot, $request, $focus, $limit);
             if (mb_strlen($system . $user) <= self::PROMPT_BUDGET) {
@@ -63,15 +65,16 @@ final class SiteEditPromptBuilder
         return ['label' => '메인 화면', 'menu' => self::MAIN_ONLY_MENU, 'page_id' => null];
     }
 
-    /** @param list<string> $tools */
-    private function system(array $tools): string
+    /**
+     * @param array<string, mixed> $tools 이 사이트에서 쓸 수 있는 도구(카탈로그에 있는 것만)
+     * @param array<string, array{group:string,target:string,input:string,summary:string}> $catalog
+     */
+    private function system(array $tools, array $catalog): string
     {
         $lines = [];
-        foreach ($tools as $tool) {
-            $info = SiteEditProtocol::TOOLS[$tool] ?? null;
-            if ($info !== null) {
-                $lines[] = "- {$tool} target {$info['target']} input {$info['input']} — {$info['summary']}";
-            }
+        foreach (array_keys($tools) as $tool) {
+            $info = $catalog[$tool];
+            $lines[] = "- {$tool} target {$info['target']} input {$info['input']} — {$info['summary']}";
         }
         $max = SiteEditProtocol::MAX_OPERATIONS;
         return <<<PROMPT
@@ -112,6 +115,8 @@ final class SiteEditPromptBuilder
   CSS 는 서버가 이 블록 안으로 범위를 제한한다. 이미지가 없으면 그라데이션·도형으로 대신한다.
 - html_truncated 가 true 인 칸은 내용 일부만 보인다. 그 칸의 HTML 은 고치지 말고(이동·숨김·삭제·복제는 된다), 꼭 필요하면 새로 만든다.
 - has_include 가 true 인 행, locked 메뉴의 주소, system 메뉴 제거는 하지 않는다.
+- extensions 는 확장(FAQ 등)이 고칠 수 있게 내놓은 데이터다. 그 도구의 target 에는 거기 있는 ID 만 쓴다.
+  *_preview 는 본문 앞부분만이다. 본문(답변 등)을 고칠 때는 새 본문 전체를 준다. truncated 가 true 면 목록 일부만 보인다.
 - 선택지(tool_options)가 있는 값(스킨·레이아웃·게시판 그룹 등)은 그 안에서만 고른다.
 - 요청이 모호하면 가장 작은 변경으로 하고 reply 에 가정을 적는다. 요청과 관계없는 곳은 바꾸지 않는다.
 PROMPT;
@@ -179,6 +184,7 @@ PROMPT;
             'block_pages' => $pages,
             'menus' => $menus,
             'boards' => $boards,
+            'extensions' => self::extensions($snapshot['extensions'] ?? []),
             'tool_options' => array_filter((array) ($snapshot['tools'] ?? []), static fn (mixed $o): bool => $o !== []),
             'content_types' => self::contentTypes((array) ($snapshot['content_types'] ?? [])),
             'display_fields' => self::displayGroups((array) ($snapshot['display_fields'] ?? [])),
@@ -186,6 +192,50 @@ PROMPT;
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         return "운영자가 보고 있는 화면: {$where['label']}\n\n## 운영자 요청\n{$request}\n\n## 사이트 스냅샷(JSON)\n{$json}";
+    }
+
+    /** 확장 스냅샷(FAQ·팝업 등)의 목록마다 프롬프트에 싣는 개수, 덩어리 하나에 싣는 목록 항목 합계 */
+    private const PROMPT_EXTENSION_LIST = 60;
+    private const PROMPT_EXTENSION_ENTRIES = 120;
+
+    /**
+     * 확장 스냅샷 — 목록마다 앞쪽 일부만 남기고, 잘린 덩어리에는 truncated 를 단다.
+     */
+    private static function extensions(mixed $sections): array|\stdClass
+    {
+        if (!is_array($sections) || $sections === []) {
+            return new \stdClass();
+        }
+        $out = [];
+        foreach ($sections as $key => $section) {
+            $cut = false;
+            $budget = self::PROMPT_EXTENSION_ENTRIES;
+            $data = self::capLists($section, $cut, $budget);
+            if ($cut && is_array($data) && !array_is_list($data)) {
+                $data['truncated'] = true;
+            }
+            $out[$key] = $data;
+        }
+        return $out;
+    }
+
+    private static function capLists(mixed $value, bool &$cut, int &$budget): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        if (array_is_list($value)) {
+            $keep = min(count($value), self::PROMPT_EXTENSION_LIST, max(0, $budget));
+            if ($keep < count($value)) {
+                $value = array_slice($value, 0, $keep);
+                $cut = true;
+            }
+            $budget -= $keep;
+        }
+        foreach ($value as $key => $item) {
+            $value[$key] = self::capLists($item, $cut, $budget);
+        }
+        return $value;
     }
 
     /** 프롬프트에 싣는 목록형 아이템 후보 상한 — 나머지는 more 로만 알린다 */

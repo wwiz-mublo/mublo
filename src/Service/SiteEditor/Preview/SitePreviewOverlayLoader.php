@@ -18,12 +18,14 @@ use Mublo\Contract\Menu\MenuTreeEntry;
 use Mublo\Contract\Menu\MenuTreeManagementInterface;
 use Mublo\Contract\Site\ThemeReadOverlayInterface;
 use Mublo\Contract\Site\ThemeReadSnapshot;
+use Mublo\Contract\SiteEditor\SiteEditorPreviewOverlayInterface;
 use Mublo\Core\Context\Context;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Core\Result\Result;
 use Mublo\Entity\Block\BlockPage;
 use Mublo\Enum\Block\BlockPosition;
 use Mublo\Service\Block\BlockPageReadOverlay;
+use Mublo\Service\Block\BlockRenderService;
 
 /**
  * 변경 묶음의 미리보기 최종 상태를 이번 요청의 read overlay 로 등록한다 — 운영 DB 는 건드리지 않는다.
@@ -57,9 +59,13 @@ final class SitePreviewOverlayLoader
         private readonly \Closure $reapplyContext,
         // 없으면 블록 페이지 미리보기를 하지 않는다(페이지를 바꾼 묶음은 미리보기 실패로 알린다).
         private readonly ?BlockPageReadOverlay $pageOverlay = null,
-        private readonly ?BlockPageMutationInterface $pages = null
+        private readonly ?BlockPageMutationInterface $pages = null,
+        private readonly ?BlockRenderService $renderer = null
     ) {
     }
+
+    /** @var list<SiteEditorPreviewOverlayInterface> 이번 요청에 값을 등록한 확장 overlay */
+    private array $loadedExtensions = [];
 
     /**
      * @param array<string, mixed> $state SiteEditEngine::previewState()['state']
@@ -77,11 +83,15 @@ final class SitePreviewOverlayLoader
                 ...$this->loadBlocks($domainId, $resources, $context, $pageIds),
                 ...$this->loadMenu($domainId, $resources),
                 ...$this->loadBoards($domainId, $resources),
+                ...$this->loadExtensions($domainId, $resources),
             ];
         } catch (\Throwable $e) {
             $errors[] = '미리보기를 만들지 못했습니다: ' . $e->getMessage();
         }
-        if ($errors !== []) {
+        if ($errors === []) {
+            // 바뀌지 않은 블록도 미리보기 데이터(게시판·FAQ 등)로 그려야 한다.
+            $this->renderer?->bypassCacheForRequest();
+        } else {
             $this->clear();
             if ($original !== null && $context->getDomainInfo() !== $original) {
                 $context->setDomainInfo($original);
@@ -99,6 +109,43 @@ final class SitePreviewOverlayLoader
         $this->boards->clear();
         $this->groups->clear();
         $this->pageOverlay?->clear();
+        foreach ($this->loadedExtensions as $overlay) {
+            $overlay->clear();
+        }
+        $this->loadedExtensions = [];
+    }
+
+    /**
+     * 확장이 등록한 미리보기 overlay 에 그 확장이 맡은 자원만 넘긴다.
+     *
+     * @param array<string, mixed> $resources
+     * @return list<string>
+     */
+    private function loadExtensions(int $domainId, array $resources): array
+    {
+        $byType = [];
+        foreach ($resources as $id => $resource) {
+            if (is_array($resource) && is_string($resource['resource_type'] ?? null)) {
+                $byType[$resource['resource_type']][(string) $id] = $resource;
+            }
+        }
+        $errors = [];
+        foreach ($this->contracts->keys(SiteEditorPreviewOverlayInterface::class) as $key) {
+            $overlay = $this->contracts->get(SiteEditorPreviewOverlayInterface::class, $key);
+            if (!$overlay instanceof SiteEditorPreviewOverlayInterface) {
+                continue;
+            }
+            $mine = [];
+            foreach ($overlay->resourceTypes() as $type) {
+                $mine += $byType[$type] ?? [];
+            }
+            if ($mine === []) {
+                continue;
+            }
+            $this->loadedExtensions[] = $overlay;
+            $errors = [...$errors, ...$this->failure($overlay->load($domainId, $mine))];
+        }
+        return $errors;
     }
 
     /**

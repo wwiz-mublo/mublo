@@ -3,6 +3,10 @@ declare(strict_types=1);
 namespace Mublo\Plugin\Faq\Service;
 
 use Mublo\Contract\Faq\FaqQueryInterface;
+use Mublo\Contract\Site\SiteMutationContext;
+use Mublo\Contract\Site\SiteMutationFingerprint;
+use Mublo\Contract\Site\SiteMutationRecorderInterface;
+use Mublo\Contract\Site\SiteMutationScope;
 use Mublo\Core\Event\EventDispatcher;
 use Mublo\Core\Result\Result;
 use Mublo\Helper\Editor\EditorHelper;
@@ -12,6 +16,7 @@ use Mublo\Plugin\Faq\Event\FaqItemFormEvent;
 use Mublo\Plugin\Faq\Event\FaqItemSavedEvent;
 use Mublo\Plugin\Faq\Event\FaqItemsLoadedEvent;
 use Mublo\Plugin\Faq\Repository\FaqRepository;
+use Mublo\Plugin\Faq\SiteEditor\FaqPreviewOverlay;
 
 /**
  * FaqService
@@ -22,6 +27,9 @@ use Mublo\Plugin\Faq\Repository\FaqRepository;
  *  - FaqItemFormEvent                        : 관리자 항목 편집 창에 확장 칸 (collectItemFormSections)
  *  - FaqItemsLoadedEvent                     : 관리자 목록(ext·badges) / 손님 화면(related_links)
  *  - FaqItemSavedEvent / FaqItemDeletedEvent : 항목 저장·삭제 뒤 (카테고리 삭제로 함께 지워진 항목 포함)
+ *
+ * 쓰기는 사이트 변경 기록에 faq_category:ID·faq_item:ID 로 남는다(관리자 화면과 사이트 편집이 같은 규칙).
+ * 사이트 편집 미리보기 중이면 손님 화면 읽기(Contract 구현)는 FaqPreviewOverlay 의 값을 쓴다.
  */
 class FaqService implements FaqQueryInterface
 {
@@ -29,10 +37,66 @@ class FaqService implements FaqQueryInterface
 
     public function __construct(
         FaqRepository $faqRepository,
-        private readonly ?EventDispatcher $eventDispatcher = null
+        private readonly ?EventDispatcher $eventDispatcher = null,
+        private readonly ?SiteMutationRecorderInterface $mutationRecorder = null,
+        private readonly ?FaqPreviewOverlay $previewOverlay = null
     )
     {
         $this->faqRepository = $faqRepository;
+    }
+
+    // ─────────────────────────────────────────
+    // 사이트 변경 기록
+    // ─────────────────────────────────────────
+
+    public const CATEGORY_RESOURCE = 'faq_category';
+    public const ITEM_RESOURCE = 'faq_item';
+
+    /**
+     * 쓰기를 사이트 변경 기록과 함께 한다.
+     *
+     * 호출자가 문맥을 넘기면 거기에 담기만 하고(기록은 호출자 몫), 넘기지 않으면 지금 범위의 주체로
+     * 문맥을 만들어 같은 트랜잭션에서 기록한다. 기록기도 문맥도 없으면 예전처럼 쓰기만 한다.
+     *
+     * @param callable(?SiteMutationContext): Result $write
+     */
+    private function mutate(int $domainId, ?SiteMutationContext $context, callable $write): Result
+    {
+        if ($context === null && $this->mutationRecorder === null) {
+            return $write(null);
+        }
+        if ($context !== null && $context->domainId !== $domainId) {
+            throw new \InvalidArgumentException('Site mutation context domain does not match the FAQ domain.');
+        }
+        $owns = $context === null;
+        $context ??= SiteMutationScope::context($domainId);
+        return $this->faqRepository->getDb()->transaction(function () use ($write, $context, $owns): Result {
+            $result = $write($context);
+            if ($owns && $result->isSuccess() && !$context->isEmpty()) {
+                $this->mutationRecorder?->record($context);
+            }
+            return $result;
+        });
+    }
+
+    private function recordCategory(?SiteMutationContext $context, int $domainId, int $categoryId): void
+    {
+        $row = $this->faqRepository->findCategory($categoryId, $domainId);
+        $context?->changed(
+            self::CATEGORY_RESOURCE . ':' . $categoryId,
+            self::CATEGORY_RESOURCE,
+            SiteMutationFingerprint::hash($row ?? ['deleted' => true, 'category_id' => $categoryId])
+        );
+    }
+
+    private function recordItem(?SiteMutationContext $context, int $domainId, int $faqId): void
+    {
+        $row = $this->faqRepository->findItem($faqId, $domainId);
+        $context?->changed(
+            self::ITEM_RESOURCE . ':' . $faqId,
+            self::ITEM_RESOURCE,
+            SiteMutationFingerprint::hash($row ?? ['deleted' => true, 'faq_id' => $faqId])
+        );
     }
 
     // ─────────────────────────────────────────
@@ -117,12 +181,15 @@ class FaqService implements FaqQueryInterface
 
     public function getCategories(int $domainId): array
     {
-        return $this->faqRepository->findCategoriesWithCount($domainId);
+        return $this->previewOverlay?->activeCategories($domainId) ?? $this->faqRepository->findCategoriesWithCount($domainId);
     }
 
     public function getByCategorySlugs(int $domainId, array $slugs): array
     {
-        $rows = $this->faqRepository->findByCategorySlugs($domainId, $slugs);
+        $preview = $this->previewOverlay?->activeRows($domainId);
+        $rows = $preview !== null
+            ? array_values(array_filter($preview, static fn (array $row): bool => in_array($row['category_slug'], $slugs, true)))
+            : $this->faqRepository->findByCategorySlugs($domainId, $slugs);
 
         $grouped = [];
         foreach ($rows as $row) {
@@ -142,7 +209,7 @@ class FaqService implements FaqQueryInterface
 
     public function getGroupedAll(int $domainId): array
     {
-        $rows = $this->faqRepository->findGroupedAll($domainId);
+        $rows = $this->previewOverlay?->activeRows($domainId) ?? $this->faqRepository->findGroupedAll($domainId);
 
         $grouped = [];
         $categoryMap = [];
@@ -172,12 +239,15 @@ class FaqService implements FaqQueryInterface
 
     public function getGroupedPaginated(int $domainId, int $page, int $perPage): array
     {
-        $totalItems = $this->faqRepository->countActiveItems($domainId);
+        $preview = $this->previewOverlay?->activeRows($domainId);
+        $totalItems = $preview !== null ? count($preview) : $this->faqRepository->countActiveItems($domainId);
         $totalPages  = $totalItems > 0 ? (int) ceil($totalItems / $perPage) : 1;
         $page        = max(1, min($page, $totalPages));
         $offset      = ($page - 1) * $perPage;
 
-        $rows = $this->faqRepository->findActiveItemsPaginated($domainId, $offset, $perPage);
+        $rows = $preview !== null
+            ? array_slice($preview, $offset, $perPage)
+            : $this->faqRepository->findActiveItemsPaginated($domainId, $offset, $perPage);
 
         $groups = [];
         foreach ($rows as $row) {
@@ -234,7 +304,12 @@ class FaqService implements FaqQueryInterface
     /**
      * 카테고리 생성
      */
-    public function createCategory(int $domainId, array $data): Result
+    public function createCategory(int $domainId, array $data, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doCreateCategory($domainId, $data, $context));
+    }
+
+    private function doCreateCategory(int $domainId, array $data, ?SiteMutationContext $mutationContext): Result
     {
         $name = trim($data['category_name'] ?? '');
 
@@ -256,15 +331,22 @@ class FaqService implements FaqQueryInterface
             return Result::failure('카테고리 생성에 실패했습니다.');
         }
 
+        $this->recordCategory($mutationContext, $domainId, (int) $categoryId);
+
         $this->dispatchChanged($domainId);
 
-        return Result::success('카테고리가 생성되었습니다.', ['category_id' => $categoryId]);
+        return Result::success('카테고리가 생성되었습니다.', ['category_id' => $categoryId, 'category_slug' => $slug]);
     }
 
     /**
      * 카테고리 수정
      */
-    public function updateCategory(int $domainId, int $categoryId, array $data): Result
+    public function updateCategory(int $domainId, int $categoryId, array $data, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doUpdateCategory($domainId, $categoryId, $data, $context));
+    }
+
+    private function doUpdateCategory(int $domainId, int $categoryId, array $data, ?SiteMutationContext $mutationContext): Result
     {
         $category = $this->faqRepository->findCategory($categoryId, $domainId);
         if (!$category) {
@@ -283,6 +365,7 @@ class FaqService implements FaqQueryInterface
             'is_active' => (int) ($data['is_active'] ?? $category['is_active']),
         ]);
 
+        $this->recordCategory($mutationContext, $domainId, $categoryId);
         $this->dispatchChanged($domainId);
 
         return Result::success('카테고리가 수정되었습니다.');
@@ -291,7 +374,12 @@ class FaqService implements FaqQueryInterface
     /**
      * 카테고리 삭제 (하위 FAQ 항목도 CASCADE 삭제)
      */
-    public function deleteCategory(int $domainId, int $categoryId): Result
+    public function deleteCategory(int $domainId, int $categoryId, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doDeleteCategory($domainId, $categoryId, $context));
+    }
+
+    private function doDeleteCategory(int $domainId, int $categoryId, ?SiteMutationContext $mutationContext): Result
     {
         $category = $this->faqRepository->findCategory($categoryId, $domainId);
         if (!$category) {
@@ -305,6 +393,11 @@ class FaqService implements FaqQueryInterface
         );
 
         $this->faqRepository->deleteCategory($categoryId, $domainId);
+
+        $this->recordCategory($mutationContext, $domainId, $categoryId);
+        foreach ($faqIds as $faqId) {
+            $this->recordItem($mutationContext, $domainId, $faqId);
+        }
 
         if ($faqIds !== []) {
             $this->eventDispatcher?->dispatch(new FaqItemDeletedEvent($domainId, $faqIds));
@@ -345,7 +438,12 @@ class FaqService implements FaqQueryInterface
     /**
      * FAQ 항목 생성
      */
-    public function createItem(int $domainId, array $data): Result
+    public function createItem(int $domainId, array $data, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doCreateItem($domainId, $data, $context));
+    }
+
+    private function doCreateItem(int $domainId, array $data, ?SiteMutationContext $mutationContext): Result
     {
         $categoryId = (int) ($data['category_id'] ?? 0);
         $question = trim($data['question'] ?? '');
@@ -387,6 +485,8 @@ class FaqService implements FaqQueryInterface
             $this->faqRepository->updateItem($faqId, $domainId, ['answer' => $processedAnswer]);
         }
 
+        $this->recordItem($mutationContext, $domainId, (int) $faqId);
+
         $this->eventDispatcher?->dispatch(new FaqItemSavedEvent($domainId, (int) $faqId, $data, false));
         $this->dispatchChanged($domainId);
 
@@ -396,7 +496,12 @@ class FaqService implements FaqQueryInterface
     /**
      * FAQ 항목 수정
      */
-    public function updateItem(int $domainId, int $faqId, array $data): Result
+    public function updateItem(int $domainId, int $faqId, array $data, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doUpdateItem($domainId, $faqId, $data, $context));
+    }
+
+    private function doUpdateItem(int $domainId, int $faqId, array $data, ?SiteMutationContext $mutationContext): Result
     {
         $item = $this->faqRepository->findItem($faqId, $domainId);
         if (!$item) {
@@ -437,6 +542,7 @@ class FaqService implements FaqQueryInterface
         }
 
         $this->faqRepository->updateItem($faqId, $domainId, $updateData);
+        $this->recordItem($mutationContext, $domainId, $faqId);
 
         $this->eventDispatcher?->dispatch(new FaqItemSavedEvent($domainId, $faqId, $data, true));
         $this->dispatchChanged($domainId);
@@ -447,7 +553,12 @@ class FaqService implements FaqQueryInterface
     /**
      * FAQ 항목 삭제
      */
-    public function deleteItem(int $domainId, int $faqId): Result
+    public function deleteItem(int $domainId, int $faqId, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doDeleteItem($domainId, $faqId, $context));
+    }
+
+    private function doDeleteItem(int $domainId, int $faqId, ?SiteMutationContext $mutationContext): Result
     {
         $item = $this->faqRepository->findItem($faqId, $domainId);
         if (!$item) {
@@ -455,6 +566,7 @@ class FaqService implements FaqQueryInterface
         }
 
         $this->faqRepository->deleteItem($faqId, $domainId);
+        $this->recordItem($mutationContext, $domainId, $faqId);
 
         $this->eventDispatcher?->dispatch(new FaqItemDeletedEvent($domainId, [$faqId]));
         $this->dispatchChanged($domainId);
@@ -467,14 +579,19 @@ class FaqService implements FaqQueryInterface
      *
      * @param array $items [['faq_id' => int, 'sort_order' => int], ...]
      */
-    public function updateSortOrder(int $domainId, array $items): Result
+    public function updateSortOrder(int $domainId, array $items, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doUpdateSortOrder($domainId, $items, $context));
+    }
+
+    private function doUpdateSortOrder(int $domainId, array $items, ?SiteMutationContext $mutationContext): Result
     {
         foreach ($items as $item) {
             $faqId = (int) ($item['faq_id'] ?? 0);
             $order = (int) ($item['sort_order'] ?? 0);
 
-            if ($faqId > 0) {
-                $this->faqRepository->updateItemSortOrder($faqId, $domainId, $order);
+            if ($faqId > 0 && $this->faqRepository->updateItemSortOrder($faqId, $domainId, $order) > 0) {
+                $this->recordItem($mutationContext, $domainId, $faqId);
             }
         }
 
