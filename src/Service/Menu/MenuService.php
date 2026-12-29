@@ -1944,7 +1944,6 @@ class MenuService
             // === 메인 메뉴 ===
             'home' => [
                 'label' => '홈', 'url' => '/',
-                'show_in_footer' => 1, 'footer_order' => 1,
                 'provider_type' => 'core',
             ],
             // 커뮤니티/내가 쓴 글/댓글은 Board 패키지 소유 → Board가 후보 메뉴로 시딩(코어 기본 메뉴 아님).
@@ -2005,12 +2004,12 @@ class MenuService
             // === 푸터 메뉴 ===
             'terms' => [
                 'label' => '이용약관', 'url' => '/terms',
-                'show_in_footer' => 1, 'footer_order' => 2,
+                'show_in_footer' => 1, 'footer_order' => 1,
                 'provider_type' => 'core',
             ],
             'privacy' => [
                 'label' => '개인정보보호정책', 'url' => '/privacy',
-                'show_in_footer' => 1, 'footer_order' => 3,
+                'show_in_footer' => 1, 'footer_order' => 2,
                 'provider_type' => 'core',
             ],
         ];

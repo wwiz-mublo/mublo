@@ -12,9 +12,9 @@
 -- 메뉴 아이템 시드
 -- ====================================
 
--- 메인 메뉴 (홈은 푸터에도 노출: 맨 앞, footer_order=1)
-INSERT IGNORE INTO menu_items (domain_id, menu_code, label, url, icon, show_in_footer, footer_order, provider_type, provider_name, is_active)
-VALUES (1, 'mH7pK2nT', '홈', '/', NULL, 1, 1, 'core', NULL, 1);
+-- 메인 메뉴 (홈은 메인 메뉴에만 — 푸터는 약관 링크만 둔다)
+INSERT IGNORE INTO menu_items (domain_id, menu_code, label, url, icon, provider_type, provider_name, is_active)
+VALUES (1, 'mH7pK2nT', '홈', '/', NULL, 'core', NULL, 1);
 
 -- 유틸리티 메뉴 (비로그인 전용)
 INSERT IGNORE INTO menu_items (domain_id, menu_code, label, url, icon, visibility, pair_code, show_in_utility, utility_order, provider_type, provider_name, is_active)
