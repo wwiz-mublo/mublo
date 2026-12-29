@@ -5,6 +5,10 @@ namespace Mublo\Service\Member;
 use Mublo\Entity\Member\Policy;
 use Mublo\Contract\Member\PolicyDocument;
 use Mublo\Contract\Member\PolicyQueryInterface;
+use Mublo\Contract\Site\SiteMutationContext;
+use Mublo\Contract\Site\SiteMutationFingerprint;
+use Mublo\Contract\Site\SiteMutationRecorderInterface;
+use Mublo\Contract\Site\SiteMutationScope;
 use Mublo\Enum\Policy\PolicyType;
 use Mublo\Repository\Member\PolicyRepository;
 use Mublo\Repository\Member\PolicyRevisionRepository;
@@ -28,9 +32,69 @@ class PolicyService implements PolicyQueryInterface
     public function __construct(
         PolicyRepository $policyRepository,
         private readonly PolicyRevisionRepository $revisionRepository,
+        private readonly ?SiteMutationRecorderInterface $mutationRecorder = null,
     )
     {
         $this->policyRepository = $policyRepository;
+    }
+
+    // =========================================================================
+    // 사이트 변경 기록
+    // =========================================================================
+
+    /** 사이트 변경 기록의 정책 자원 ID. */
+    public static function resourceId(int $policyId): string
+    {
+        return 'policy:' . $policyId;
+    }
+
+    /**
+     * 정책의 지금 모습 fingerprint. 시각(created_at·updated_at)은 넣지 않는다 — 내용이 같으면 같은 값.
+     */
+    public static function fingerprint(?Policy $policy): string
+    {
+        if ($policy === null) {
+            return SiteMutationFingerprint::hash(['deleted' => true]);
+        }
+        $row = $policy->toArray();
+        unset($row['created_at'], $row['updated_at']);
+        return SiteMutationFingerprint::hash($row);
+    }
+
+    /**
+     * 정책 쓰기를 사이트 변경 기록과 함께 한다.
+     *
+     * 호출자가 문맥을 넘기면 바뀐 정책을 담기만 하고(기록은 호출자 몫), 넘기지 않으면 지금 범위의 주체로
+     * 문맥을 만들어 같은 트랜잭션에서 기록한다. 기록기도 문맥도 없으면 예전처럼 쓰기만 한다.
+     *
+     * @param callable(?SiteMutationContext): Result $write
+     */
+    private function mutate(int $domainId, ?SiteMutationContext $context, callable $write): Result
+    {
+        if ($context === null && $this->mutationRecorder === null) {
+            return $write(null);
+        }
+        if ($context !== null && $context->domainId !== $domainId) {
+            throw new \InvalidArgumentException('Site mutation context domain does not match the policy domain.');
+        }
+        $owns = $context === null;
+        $context ??= SiteMutationScope::context($domainId);
+        return $this->policyRepository->getDb()->transaction(function () use ($write, $context, $owns): Result {
+            $result = $write($context);
+            if ($owns && $result->isSuccess() && !$context->isEmpty()) {
+                $this->mutationRecorder?->record($context);
+            }
+            return $result;
+        });
+    }
+
+    private function recordPolicy(?SiteMutationContext $context, int $policyId): void
+    {
+        $context?->changed(
+            self::resourceId($policyId),
+            'policy',
+            self::fingerprint($this->policyRepository->findById($policyId))
+        );
     }
 
     // =========================================================================
@@ -235,7 +299,12 @@ class PolicyService implements PolicyQueryInterface
      * @param array $data 정책 데이터
      * @return Result
      */
-    public function create(int $domainId, array $data): Result
+    public function create(int $domainId, array $data, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doCreate($domainId, $data, $context));
+    }
+
+    private function doCreate(int $domainId, array $data, ?SiteMutationContext $mutationContext): Result
     {
         // 검증
         $validation = $this->validateData($domainId, $data);
@@ -293,6 +362,8 @@ class PolicyService implements PolicyQueryInterface
             return Result::failure('정책 생성에 실패했습니다.');
         }
 
+        $this->recordPolicy($mutationContext, $policyId);
+
         return Result::success('정책이 생성되었습니다.', ['policy_id' => $policyId]);
     }
 
@@ -307,13 +378,19 @@ class PolicyService implements PolicyQueryInterface
      * @param array $data 수정 데이터
      * @return Result
      */
-    public function update(int $policyId, array $data): Result
+    public function update(int $policyId, array $data, ?SiteMutationContext $mutationContext = null): Result
     {
         $policy = $this->policyRepository->findById($policyId);
 
         if (!$policy) {
             return Result::failure('정책을 찾을 수 없습니다.');
         }
+
+        return $this->mutate($policy->getDomainId(), $mutationContext, fn (?SiteMutationContext $context): Result => $this->doUpdate($policyId, $policy, $data, $context));
+    }
+
+    private function doUpdate(int $policyId, Policy $policy, array $data, ?SiteMutationContext $mutationContext): Result
+    {
 
         $domainId = $policy->getDomainId();
 
@@ -401,6 +478,8 @@ class PolicyService implements PolicyQueryInterface
             return Result::failure('정책 수정에 실패했습니다. 버전이 중복되지 않았는지 확인해주세요.');
         }
 
+        $this->recordPolicy($mutationContext, $policyId);
+
         return Result::success('정책이 수정되었습니다.');
     }
 
@@ -412,7 +491,7 @@ class PolicyService implements PolicyQueryInterface
      * @param mixed $value 값
      * @return Result
      */
-    public function updateField(int $policyId, string $field, mixed $value): Result
+    public function updateField(int $policyId, string $field, mixed $value, ?SiteMutationContext $mutationContext = null): Result
     {
         $policy = $this->policyRepository->findById($policyId);
 
@@ -434,9 +513,11 @@ class PolicyService implements PolicyQueryInterface
         }
 
         // 업데이트 실행
-        $this->policyRepository->update($policyId, [$field => $value]);
-
-        return Result::success('수정되었습니다.');
+        return $this->mutate($policy->getDomainId(), $mutationContext, function (?SiteMutationContext $context) use ($policyId, $field, $value): Result {
+            $this->policyRepository->update($policyId, [$field => $value]);
+            $this->recordPolicy($context, $policyId);
+            return Result::success('수정되었습니다.');
+        });
     }
 
     // =========================================================================
@@ -449,7 +530,7 @@ class PolicyService implements PolicyQueryInterface
      * @param int $policyId 정책 ID
      * @return Result
      */
-    public function delete(int $policyId): Result
+    public function delete(int $policyId, ?SiteMutationContext $mutationContext = null): Result
     {
         $policy = $this->policyRepository->findById($policyId);
 
@@ -463,12 +544,14 @@ class PolicyService implements PolicyQueryInterface
         }
 
         // 동의 증거와 개정본을 보존하기 위해 물리 삭제 대신 보관 처리한다.
-        $this->policyRepository->update($policyId, [
-            'is_active' => 0,
-            'show_in_register' => 0,
-        ]);
-
-        return Result::success('정책이 보관되었습니다.');
+        return $this->mutate($policy->getDomainId(), $mutationContext, function (?SiteMutationContext $context) use ($policyId): Result {
+            $this->policyRepository->update($policyId, [
+                'is_active' => 0,
+                'show_in_register' => 0,
+            ]);
+            $this->recordPolicy($context, $policyId);
+            return Result::success('정책이 보관되었습니다.');
+        });
     }
 
     // =========================================================================
@@ -487,12 +570,20 @@ class PolicyService implements PolicyQueryInterface
             return Result::failure('정렬 데이터가 없습니다.');
         }
 
-        try {
-            $this->policyRepository->getDb()->transaction(function () use ($orderData) {
-                $this->policyRepository->updateSortOrders($orderData);
-            });
+        $policyIds = array_map('intval', array_keys($orderData));
+        $first = $this->policyRepository->findById($policyIds[0]);
+        if ($first === null) {
+            return Result::failure('정책을 찾을 수 없습니다.');
+        }
 
-            return Result::success('정렬 순서가 저장되었습니다.');
+        try {
+            return $this->mutate($first->getDomainId(), null, function (?SiteMutationContext $context) use ($orderData, $policyIds): Result {
+                $this->policyRepository->updateSortOrders($orderData);
+                foreach ($policyIds as $policyId) {
+                    $this->recordPolicy($context, $policyId);
+                }
+                return Result::success('정렬 순서가 저장되었습니다.');
+            });
         } catch (\Throwable $e) {
             error_log(sprintf(
                 '[PolicyService] policy_sort_failed policy_ids=%s error=%s',
@@ -730,6 +821,10 @@ class PolicyService implements PolicyQueryInterface
      * - {#책임자} : 개인정보 보호책임자
      * - {#전화번호} : 대표 전화번호
      * - {#이메일} : 대표 이메일
+     * - {#책임자이메일} : 개인정보 보호책임자 이메일
+     * - {#주소} : 사업장 주소 (상세주소 포함)
+     * - {#사업자등록번호} : 사업자등록번호
+     * - {#통신판매업신고번호} : 통신판매업 신고번호
      * - {#사이트명} : 사이트명
      * - {#등록일자} : 약관 등록일
      * - {#적용일자} : 약관 시행일 (등록일과 동일)
@@ -768,6 +863,10 @@ class PolicyService implements PolicyQueryInterface
             '{#책임자}' => $companyConfig['privacy_officer'] ?? '',
             '{#전화번호}' => $companyConfig['tel'] ?? '',
             '{#이메일}' => $companyConfig['email'] ?? '',
+            '{#책임자이메일}' => $companyConfig['privacy_email'] ?? '',
+            '{#주소}' => trim(($companyConfig['address'] ?? '') . ' ' . ($companyConfig['address_detail'] ?? '')),
+            '{#사업자등록번호}' => $companyConfig['business_number'] ?? '',
+            '{#통신판매업신고번호}' => $companyConfig['tongsin_number'] ?? '',
             '{#사이트명}' => $siteConfig['site_title'] ?? '',
             '{#등록일자}' => $createdAt,
             '{#적용일자}' => $effectiveDate,

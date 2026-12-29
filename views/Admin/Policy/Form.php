@@ -123,6 +123,15 @@ $actionUrl = $isEdit ? "/admin/policy/update/{$policyId}" : '/admin/policy/store
                     <span>정책 내용 <span class="text-danger">*</span></span>
                 </div>
                 <div class="card-body">
+                    <div id="policy-draft-box" class="mb-3"<?= in_array($policyType, ['terms', 'privacy'], true) ? '' : ' hidden' ?>>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-primary" id="btn-policy-draft">
+                                <i class="bi bi-magic"></i> 회사 정보로 표준 초안 불러오기
+                            </button>
+                            <span class="small text-muted">회사 정보와 사용 중인 기능으로 본문을 채웁니다. 저장하기 전에는 반영되지 않습니다.</span>
+                        </div>
+                        <div id="policy-draft-result" class="alert alert-warning small mt-2 mb-0" hidden></div>
+                    </div>
                     <?= editor_html('policy-content', $policyContent, [
                         'name' => 'formData[content]',
                         'height' => 500,
@@ -221,6 +230,10 @@ $actionUrl = $isEdit ? "/admin/policy/update/{$policyId}" : '/admin/policy/store
                         <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#전화번호}" title="대표 전화번호">{#전화번호}</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#이메일}" title="대표 이메일">{#이메일}</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#책임자}" title="개인정보 보호책임자">{#책임자}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#책임자이메일}" title="개인정보 보호책임자 이메일">{#책임자이메일}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#주소}" title="사업장 주소">{#주소}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#사업자등록번호}" title="사업자등록번호">{#사업자등록번호}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#통신판매업신고번호}" title="통신판매업 신고번호">{#통신판매업신고번호}</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#등록일자}" title="약관 등록일">{#등록일자}</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary insert-var" data-var="{#적용일자}" title="약관 적용일">{#적용일자}</button>
                     </div>
@@ -231,6 +244,10 @@ $actionUrl = $isEdit ? "/admin/policy/update/{$policyId}" : '/admin/policy/store
                             <li><code>{#회사명}</code> 회사/상호명</li>
                             <li><code>{#대표자}</code> 대표자명</li>
                             <li><code>{#책임자}</code> 개인정보 보호책임자</li>
+                            <li><code>{#책임자이메일}</code> 개인정보 보호책임자 이메일</li>
+                            <li><code>{#주소}</code> 사업장 주소</li>
+                            <li><code>{#사업자등록번호}</code> 사업자등록번호</li>
+                            <li><code>{#통신판매업신고번호}</code> 통신판매업 신고번호</li>
                             <li><code>{#사이트명}</code> 사이트 이름</li>
                             <li><code>{#홈페이지}</code> 홈페이지 URL</li>
                             <li><code>{#전화번호}</code> 대표 전화번호</li>
@@ -467,6 +484,77 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
+    // =========================================================================
+    // 표준 초안 불러오기 (이용약관·개인정보처리방침만, 저장하지 않음)
+    // =========================================================================
+    const draftBox = document.getElementById('policy-draft-box');
+    const draftButton = document.getElementById('btn-policy-draft');
+    const draftResult = document.getElementById('policy-draft-result');
+    const draftTypes = ['terms', 'privacy'];
+
+    policyTypeSelect?.addEventListener('change', function() {
+        draftBox.hidden = !draftTypes.includes(this.value);
+        draftResult.hidden = true;
+    });
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = String(text);
+        return div.innerHTML;
+    }
+
+    function showDraftResult(draft) {
+        const missing = Array.isArray(draft.missing) ? draft.missing : [];
+        const notes = Array.isArray(draft.notes) ? draft.notes : [];
+        let html = '<strong><i class="bi bi-exclamation-triangle"></i> 검토 후 저장하세요.</strong>';
+        if (missing.length) {
+            html += '<div class="mt-2">비어 있는 회사 정보: '
+                + missing.map(m => '<span class="badge text-bg-danger me-1">' + escapeHtml(m.label) + '</span>').join('')
+                + ' <a href="/admin/settings" target="_blank" rel="noopener">사이트 설정 &gt; 회사 정보</a></div>';
+        }
+        if (notes.length) {
+            html += '<ul class="mb-0 mt-2 ps-3">' + notes.map(n => '<li>' + escapeHtml(n) + '</li>').join('') + '</ul>';
+        }
+        draftResult.innerHTML = html;
+        draftResult.hidden = false;
+    }
+
+    function loadDraft() {
+        MubloRequest.requestJson('/admin/policy/draft', { type: policyTypeSelect.value }, { loading: true })
+            .then(response => {
+                if (response.result !== 'success' || !response.data) {
+                    MubloRequest.showAlert(response.message || '표준 초안을 만들지 못했습니다.', 'error');
+                    return;
+                }
+                const draft = response.data;
+                const editorInstance = MubloEditor.get('policy-content');
+                if (editorInstance) {
+                    editorInstance.setHTML(draft.content);
+                } else {
+                    document.getElementById('policy-content').value = draft.content;
+                }
+                if (!titleInput.value.trim()) {
+                    titleInput.value = draft.title;
+                }
+                showDraftResult(draft);
+                MubloRequest.showToast('표준 초안을 채웠습니다. 검토한 뒤 버전을 올려 저장하세요.', 'info');
+            })
+            .catch(err => console.error(err));
+    }
+
+    draftButton?.addEventListener('click', function() {
+        const editorInstance = MubloEditor.get('policy-content');
+        const text = editorInstance
+            ? editorInstance.getText()
+            : (document.getElementById('policy-content')?.value ?? '').replace(/<[^>]*>/g, '');
+        const hasContent = text.trim() !== '';
+        if (hasContent) {
+            MubloRequest.showConfirm('지금 본문을 표준 초안으로 바꿉니다. 저장하기 전까지는 게시된 내용이 바뀌지 않습니다.', loadDraft);
+        } else {
+            loadDraft();
+        }
+    });
 
     // =========================================================================
     // 치환 변수 삽입 (MubloEditor 사용)

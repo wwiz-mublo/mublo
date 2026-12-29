@@ -15,6 +15,7 @@ use Mublo\Core\Response\JsonResponse;
 use Mublo\Core\Context\Context;
 use Mublo\Core\Result\Result;
 use Mublo\Service\Member\PolicyService;
+use Mublo\Service\Member\Policy\PolicyDraftBuilder;
 use Mublo\Service\Auth\AuthService;
 use Mublo\Helper\Form\FormHelper;
 use Mublo\Entity\Member\Policy;
@@ -27,7 +28,8 @@ class PolicyController
 
     public function __construct(
         PolicyService $policyService,
-        AuthService $authService
+        AuthService $authService,
+        private readonly ?PolicyDraftBuilder $draftBuilder = null,
     ) {
         $this->policyService = $policyService;
         $this->authService = $authService;
@@ -364,6 +366,31 @@ class PolicyController
         }
 
         return JsonResponse::error('이미 사용 중인 슬러그입니다.');
+    }
+
+    /**
+     * 회사 정보와 켜진 기능으로 표준 초안 만들기 (저장하지 않는다 — 에디터에 채우기만)
+     *
+     * POST /admin/policy/draft  {type: "terms"|"privacy"}
+     */
+    public function draft(array $params, Context $context): JsonResponse
+    {
+        $request = $context->getRequest();
+        $type = (string) ($request->json('type') ?? $request->input('type') ?? '');
+        $policyType = PolicyType::tryFrom($type);
+
+        if ($this->draftBuilder === null || $policyType === null || !PolicyDraftBuilder::supports($policyType)) {
+            return JsonResponse::error('표준 초안은 이용약관과 개인정보처리방침에만 있습니다.');
+        }
+
+        try {
+            $draft = $this->draftBuilder->build((int) ($context->getDomainId() ?? 0), $policyType);
+        } catch (\Throwable $e) {
+            error_log('[PolicyController] draft_failed type=' . $type . ' error=' . $e->getMessage());
+            return JsonResponse::error('표준 초안을 만들지 못했습니다.');
+        }
+
+        return JsonResponse::success($draft, '표준 초안을 불러왔습니다.');
     }
 
     // =========================================================================

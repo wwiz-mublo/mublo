@@ -438,6 +438,38 @@ interface CompanyInfoInterface
 }
 ```
 
+### PolicyFactProviderInterface
+
+`src/Contract/Policy/PolicyFactProviderInterface.php`
+
+이용약관·개인정보처리방침 **표준 초안**(관리자 약관 편집의 "회사 정보로 표준 초안 불러오기")에 확장이 실제로 하는 처리를 더한다. 1:N 등록, 켜진 확장의 것만 모인다. 코어 회원 처리는 코어가 먼저 넣는다.
+
+```php
+interface PolicyFactProviderInterface
+{
+    public function policyFacts(int $domainId): PolicyFacts;
+}
+
+// packages/Board/BoardProvider.php
+$registry->register(PolicyFactProviderInterface::class, 'board',
+    fn() => new BoardPolicyFactProvider($container->get(Database::class)));
+```
+
+`PolicyFacts` 는 값 객체 묶음이다.
+
+| 필드 | 값 | 초안에서 |
+|---|---|---|
+| `features` | `PolicyFacts::FEATURE_*` (`membership`·`posts`·`commerce`·`points`) | 이용약관에 해당 조항(게시물·청약철회·포인트 등)을 넣는다 |
+| `collections` | `PrivacyCollection(목적, 항목[], 보유기간, required)` | 처리방침 "처리 목적·항목·보유기간" 표 한 줄 |
+| `legalRetentions` | `PrivacyLegalRetention(기록, 기간, 법령)` | 관계 법령에 따른 보존 표 |
+| `processors` | `PrivacyProcessor(위탁받는 자, 업무)` | 처리 위탁 표 (없으면 "위탁하지 않습니다") |
+| `thirdParties` | `PrivacyThirdParty(받는 자, 목적, 항목[], 보유기간)` | 제3자 제공 표 (없으면 "제공하지 않습니다") |
+| `cookies` | 용도 문장 | 쿠키·브라우저 저장소 목록 |
+
+- **실제로 하는 처리만** 낸다. 기능이 꺼졌거나 설정이 비어 있으면(결제 키 없음 등) 내지 않는다. 초안은 운영자가 그대로 게시할 수 있는 문서다.
+- 값은 일반 텍스트다(HTML 아님, 300자 이하). 생성기가 이스케이프한다. 빈 값은 생성자에서 `InvalidArgumentException`.
+- 버튼을 누를 때마다 불리므로 설정·존재 여부만 가볍게 본다. 예외를 던지면 그 확장만 빠지고 초안에 "직접 확인하세요" 안내가 붙는다.
+
 ### IdentityVerificationInterface
 
 `src/Contract/Identity/IdentityVerificationInterface.php`

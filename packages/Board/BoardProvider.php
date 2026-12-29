@@ -18,6 +18,8 @@ use Mublo\Contract\Member\MemberQueryInterface;
 use Mublo\Contract\Menu\MenuManagementInterface;
 use Mublo\Contract\Site\SiteProvisioningInterface;
 use Mublo\Contract\Sitemap\SitemapUrlProviderInterface;
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Packages\Board\Policy\BoardPolicyFactProvider;
 use Mublo\Core\Event\EventDispatcher;
 use Mublo\Core\Block\BlockRegistry;
 use Mublo\Core\Rendering\AssetManager;
@@ -528,6 +530,13 @@ class BoardProvider implements ExtensionProviderInterface, InstallableExtensionI
             SitemapUrlProviderInterface::class,
             'board',
             fn() => new BoardSitemapProvider($container->get(Database::class)),
+        );
+
+        // 약관·개인정보처리방침 표준 초안에 게시판 처리 항목을 낸다 (코어 PolicyDraftBuilder 가 소비)
+        $contractRegistry->register(
+            PolicyFactProviderInterface::class,
+            'board',
+            fn() => new BoardPolicyFactProvider($container->get(Database::class)),
         );
 
         // 대시보드 위젯 등록
