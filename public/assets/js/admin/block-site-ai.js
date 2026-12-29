@@ -34,6 +34,7 @@
         'menu.move': '메뉴 이동', 'menu.remove': '메뉴 빼기', 'site.update': '사이트 설정', 'company.update': '회사 정보', 'seo.update': '검색·SNS 정보', 'theme.apply': '스킨',
         'board_group.add': '게시판 그룹 추가', 'board.add': '게시판 추가', 'board.update': '게시판 수정',
         'faq_category.add': 'FAQ 분류 추가', 'faq_category.update': 'FAQ 분류 수정', 'faq.add': 'FAQ 추가', 'faq.update': 'FAQ 수정',
+        'popup.add': '팝업 추가', 'popup.update': '팝업 수정',
     };
     const STATUS_LABELS = { validated: '검증됨', previewed: '미리보기', applied: '적용됨', restored: '되돌림', archived: '보관' };
 
@@ -82,7 +83,7 @@
     function updateWhere() {
         const ctx = editor.context();
         els.where.innerHTML = ctx
-            ? '지금 보고 있는 화면: <strong>' + esc(ctx.label) + '</strong> — 새 블록은 이 화면에 넣습니다. 새 페이지·메뉴·게시판·사이트 이름·회사 정보·검색 노출 정보·스킨과 켜 둔 FAQ 도 고칠 수 있습니다.'
+            ? '지금 보고 있는 화면: <strong>' + esc(ctx.label) + '</strong> — 새 블록은 이 화면에 넣습니다. 새 페이지·메뉴·게시판·사이트 이름·회사 정보·검색 노출 정보·스킨과 켜 둔 FAQ·팝업도 고칠 수 있습니다.'
             : '왼쪽에서 화면을 고르면 그 화면을 기준으로 고칩니다.';
     }
 

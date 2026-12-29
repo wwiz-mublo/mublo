@@ -74,7 +74,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 
 ### 도구
 
-`capabilities.tools[]` 가 실제 쓸 수 있는 목록이다. Board 가 꺼진 사이트에는 게시판 도구가 없고, FAQ 도구는 FAQ 플러그인이 켜진 사이트에만 있다.
+`capabilities.tools[]` 가 실제 쓸 수 있는 목록이다. Board 가 꺼진 사이트에는 게시판 도구가 없고, FAQ·팝업 도구는 그 플러그인이 켜진 사이트에만 있다.
 각 항목의 `group`·`target`·`input`·`summary` 가 도구 설명이다. 아래 표에 없는 확장 도구도 같은 모양으로 실린다.
 각 도구의 `options` 는 고를 수 있는 값(스킨·레이아웃·게시판 그룹 등)이고, 거기 없는 값은 거절된다.
 
@@ -103,6 +103,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `faq_category.update` | `{category: 분류ID}` | `{category_name?, sort_order?, is_active?}` |
 | `faq.add` | `{category: 분류ID}` | `{question, answer, sort_order?, is_active?}` — 결과는 `{faq_id}`. `answer` 는 태그 없는 글(빈 줄은 문단, 줄바꿈은 `<br>`) 또는 HTML. HTML 은 회원 글과 같은 정화를 거치고 iframe·이 사이트 밖 이미지도 빠지며, 뺀 것은 `warnings` 로 알린다 |
 | `faq.update` | `{faq: 항목ID}` | `{question?, answer?, category_id?, sort_order?, is_active?}` — `answer` 는 새 답변 전체 |
+| `popup.add` | `{}` | `{title, content, link_url?, link_target?, position?, width?, height?, display_device?, start_date?, end_date?, hide_duration?, sort_order?, is_active?}` — 메인 화면(`/`) 팝업. 결과는 `{popup_id}`. `content` 는 `faq.add` 의 `answer` 와 같은 규칙으로 정화한다. `link_url` 은 관리자 화면과 같은 규칙(http(s)·mailto·tel·`/` 경로, 스킴 없는 주소는 https), `position` 은 `center`·`top-left`·`top-right`·`bottom-left`·`bottom-right`, `display_device` 는 `all`·`pc`·`mo`, 날짜는 `YYYY-MM-DD` 또는 `null`(기한 없음), `width` 100~2000, `height` 0(자동)~2000, `hide_duration`(“안 보기” 시간) 0~8760. 빠진 값은 관리자 새 팝업과 같은 기본값 |
+| `popup.update` | `{popup: 팝업ID}` | popup.add 값 중 고칠 것 — `content` 는 새 내용 전체 |
 
 **블록 자리(slot)** — `{"position": "index"}`, `{"position": "left", "menu": "community"}`, `{"page_id": 12}`.
 `menu` 가 `__index__` 이면 메인 화면 전용 자리다. `index`(메인 화면 본문)는 메뉴 범위가 없어 `menu` 를 주어도 버린다. 위치 이름은 `snapshot.blocks.positions` 에 있다.
@@ -148,7 +150,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 
 - include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
 - 시스템 메뉴(`system: true`)는 트리에서 뺄 수 없고, 확장이 관리하는 메뉴(`locked: true`)와 함께 이름·표시 여부만 바꾼다.
-- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 로고 업로드, 게시판·블록 페이지·FAQ 삭제, 페이지 주소 변경은 도구에 없다. FAQ 는 `is_active: false` 로 끈다.
+- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 로고 업로드, 게시판·블록 페이지·FAQ·팝업 삭제, 페이지 주소 변경은 도구에 없다. FAQ·팝업은 `is_active: false`(팝업은 `end_date` 도) 로 끈다.
 - 분석·추적 코드(GA·GTM 등), 사이트 소유 확인 코드, 사용자 스크립트, robots.txt 는 관리자 화면에서만 고친다.
 
 ## 스냅샷
@@ -164,7 +166,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`, `is_active`, `settings` — page.update 로 고칠 수 있는 값)와 그 행 |
 | `menus[]` | 메인 메뉴 트리 배치(`placement_id`, `menu_code`, `parent_code`, `depth`, `label`, `url`, `system`, `locked` …). 메뉴 도구의 `menu`·`parent` 에는 `placement_id` 를 쓴다 |
 | `boards` | `{groups[], boards[]}` — 그룹(`group_id`, `group_slug`, `group_name`)과 게시판(`board_id`, `board_slug`, `group_id`, `article_count`, `settings` …). Board 가 없으면 `null` |
-| `extensions` | 확장이 싣는 요약, 확장 이름 → 내용. 없으면 `{}`. FAQ: `faq.categories[]` `{category_id, category_name, category_slug, sort_order, is_active, items[{faq_id, question, answer_preview, sort_order, is_active}]}` — `answer_preview` 는 답변 앞 80자(태그 뺀 글)라 고칠 때는 새 답변 전체를 준다 |
+| `extensions` | 확장이 싣는 요약, 확장 이름 → 내용. 없으면 `{}`. FAQ: `faq.categories[]` `{category_id, category_name, category_slug, sort_order, is_active, items[{faq_id, question, answer_preview, sort_order, is_active}]}` — `answer_preview` 는 답변 앞 80자(태그 뺀 글)라 고칠 때는 새 답변 전체를 준다. 팝업: `popup.shown_on`(뜨는 화면), `popup.popups[]` `{popup_id, title, is_active, start_date, end_date, position, display_device, width, height, link_url, link_target, hide_duration, sort_order, has_image, content_preview}` |
 | `tools` | 도구 → 선택지(capabilities 와 같다) |
 | `content_types` | 블록 칸 타입. 고칠 수 있는 타입은 `{content_type, title, editable: true, skins?, items?: {mode, min, max, candidates[{id, label}], more?}, display?: [키], config?: {규격}, note?}` |
 | `display_fields` | `display` 키별 값 범위(정수 범위·선택지) |
@@ -184,8 +186,9 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 - `preview_url` 을 사이트 주소에 붙여 브라우저로 연다. 운영 DB 는 바뀌지 않는다.
 - 첫 요청에서 쿠키가 생겨 다른 페이지도 미리보기로 보이고, `?_mublo_site_preview=off` 로 끝난다.
 - 토큰은 30분(`capabilities.preview.ttl_minutes`) 뒤, 또는 묶음을 적용하면 끝난다.
-- 미리보기에서 새로 생길 행·게시판·FAQ 의 ID 는 0 이하 임시값이다. 적용 결과의 ID 를 쓴다.
+- 미리보기에서 새로 생길 행·게시판·FAQ·팝업의 ID 는 0 이하 임시값이다. 적용 결과의 ID 를 쓴다.
 - FAQ 를 고친 묶음은 `/faq` 와 FAQ 블록에서 볼 수 있다.
+- 팝업을 고친 묶음은 메인 화면(`/`)에서 보인다. 브라우저에서 그 팝업을 “안 보기”로 닫았다면 미리보기에서도 안 보일 수 있다.
 - 미리보기는 다시 부를 수 있다(새 토큰, 그 시점 기준으로 다시 계산).
 
 ## 적용과 되돌리기
@@ -206,6 +209,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `SiteEditorResourceRestoreHandlerInterface` | 그 확장 자원의 되돌리기 |
 | `SiteEditorSnapshotSectionInterface` | 스냅샷 `extensions.{key}` 요약. 실패하면 그 요약만 빠진다 |
 | `SiteEditorPreviewOverlayInterface` | 미리보기 요청에서 그 확장 자원의 미리보기 값을 받아, 읽기 서비스가 운영 DB 대신 보게 한다 |
+| `SiteEditorRichText::clean()` | 본문 글(답변·팝업 내용) 정화 — 확장 도구가 같은 규칙을 쓴다 |
 
 ## 오류 코드
 

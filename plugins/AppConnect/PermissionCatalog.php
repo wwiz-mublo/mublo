@@ -13,7 +13,7 @@ final class PermissionCatalog
     public const FEATURES = [
         'site_editor' => [
             'label' => '사이트 편집',
-            'description' => '블록·페이지·메뉴·게시판·사이트 설정·회사 정보·검색 노출 정보·스킨·FAQ',
+            'description' => '블록·페이지·메뉴·게시판·사이트 설정·회사 정보·검색 노출 정보·스킨·FAQ·팝업',
             'levels' => [
                 'read' => ['label' => '보기만', 'scopes' => ['site_editor.read']],
                 'preview' => ['label' => '미리보기까지', 'scopes' => ['site_editor.read', 'site_editor.plan']],
