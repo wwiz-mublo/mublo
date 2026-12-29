@@ -97,7 +97,11 @@ final class SiteEditPromptBuilder
   새 블록은 운영자가 보고 있는 화면의 자리에 넣는다. 메인 화면이면 보통 {"position":"index"}, 블록 페이지면 그 page_id.
 - 순서(place): {"before":행ID} | {"after":행ID} | {"index":0}. 없으면 끝. 메뉴도 같다(placement_id 기준).
 - 블록 칸(columns, 1~4개): HTML 칸은 {"content_type":"html","html_draft":{"request":"무엇을 만드는지","html":"…","css":"…"}}.
-  그 밖의 타입은 {"content_type":"타입","config":{…}} 이고 content_types 의 규격을 따른다. 규격이 없는 타입은 만들 수 없다.
+  그 밖의 타입은 {"content_type":"타입","skin":"스킨","items":["아이템 id"],"display":{…},"config":{…}} 이고 content_types 의 규격을 따른다.
+  skin 은 그 타입의 skins 에서, items 는 items.candidates 의 id 로(최소 items.min, 최대 items.max개), display 는 그 타입의 display 에 있는 키만(값 범위는 display_fields),
+  config 는 규격에 config 가 있을 때만 쓴다. 규격에 없는 키는 거절된다. content_types 에 없는 타입은 만들 수 없다.
+  모든 칸에 제목 줄 title {"show":true,"text":"제목","copytext":"부제","position":"left|center|right","more_url":"/경로","more_text":"더보기"} 을 줄 수 있다.
+  기존 칸을 고칠 때는 바꿀 키만 준다. 주지 않은 스킨·아이템·제목·설정은 그대로 남는다.
   block.update 의 columns 는 고칠 칸만 {"index":0, …} 으로 준다. 행 설정(row)은 admin_title, is_active 등만.
 - HTML: 정적 HTML 과 CSS 만(script·on* 속성·iframe·외부 폰트 금지). 클래스 기반 CSS, 모바일에서도 깨지지 않게. 한국어 문구.
   content_types 의 html 에 있는 rules 의 태그·CSS 속성·@규칙만 쓴다. 그 밖의 것은 저장할 때 빠져 화면이 깨진다.
@@ -168,6 +172,7 @@ PROMPT;
             'boards' => $boards,
             'tool_options' => array_filter((array) ($snapshot['tools'] ?? []), static fn (mixed $o): bool => $o !== []),
             'content_types' => array_values(array_filter((array) ($snapshot['content_types'] ?? []), static fn (array $t): bool => ($t['editable'] ?? false) === true)),
+            'display_fields' => $snapshot['display_fields'] ?? [],
         ];
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
@@ -210,8 +215,11 @@ PROMPT;
                     $entry['html'] = $html;
                     $entry['css'] = $css;
                 }
-            } elseif (array_key_exists('config', $column)) {
-                $entry['config'] = $column['config'];
+            }
+            foreach (['title', 'skin', 'items', 'display', 'config'] as $key) {
+                if (array_key_exists($key, $column)) {
+                    $entry[$key] = $column[$key];
+                }
             }
             $columns[] = $entry;
         }

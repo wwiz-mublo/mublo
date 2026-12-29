@@ -17,7 +17,7 @@ final class BlockColumnBuilderTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->builder = new BlockColumnBuilder(SiteEditHarness::passThroughHtml());
+        $this->builder = new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]), SiteEditHarness::passThroughHtml());
     }
 
     public function testNewColumnStoresWidthAsPercent(): void
@@ -51,7 +51,7 @@ final class BlockColumnBuilderTest extends TestCase
                 ];
             }
         };
-        $builder = new BlockColumnBuilder($html);
+        $builder = new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]), $html);
         $added = $patched = [];
         $builder->build(7, 'scope', SiteEditHarness::htmlColumn('<p>글</p>'), 0, $added);
         $builder->patch(7, 'scope', ['content_type' => 'html', 'content_config' => []], ['index' => 0] + SiteEditHarness::htmlColumn('<p>글</p>'), $patched);

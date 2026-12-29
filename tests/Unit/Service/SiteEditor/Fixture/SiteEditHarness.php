@@ -8,6 +8,7 @@ use Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Infrastructure\Database\Database;
 use Mublo\Repository\SiteEditor\ChangeSetRepository;
+use Mublo\Service\Block\BlockSkinService;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
@@ -32,7 +33,7 @@ final class SiteEditHarness
     public readonly SqliteMutationRecorder $recorder;
     public readonly SiteEditEngine $engine;
 
-    public function __construct(?ContractRegistry $registry = null, ?Database $db = null)
+    public function __construct(?ContractRegistry $registry = null, ?Database $db = null, ?BlockSkinService $skins = null)
     {
         $this->db = $db ?? SiteEditSqlite::create();
         $this->blocks = new SqliteBlockStore($this->db);
@@ -40,7 +41,7 @@ final class SiteEditHarness
         $this->settings = new SqliteSiteSettings($this->db);
         $this->recorder = new SqliteMutationRecorder($this->db);
         $this->engine = new SiteEditEngine($this->db, new ChangeSetRepository($this->db), new SiteEditHandlerRegistry(
-            new BlockOperationHandler($this->blocks, new BlockColumnBuilder(self::passThroughHtml())),
+            new BlockOperationHandler($this->blocks, new BlockColumnBuilder($skins ?? self::skins([]), self::passThroughHtml(), $registry)),
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
             new MenuOperationHandler($this->menus, $this->menus, $this->menus),
             new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),
@@ -67,6 +68,26 @@ final class SiteEditHarness
             public function finalize(int $domainId, string $scopeKey, string $request, array $result, ?array $current = null): array
             {
                 return ['html' => $result['html'], 'css' => $result['css'], 'notes' => '', 'audit' => [], 'warnings' => []];
+            }
+        };
+    }
+
+    /**
+     * 설치된 스킨 대역 — 파일을 훑지 않고 타입마다 같은 목록을 돌려준다.
+     *
+     * @param list<string> $installed
+     */
+    public static function skins(array $installed): BlockSkinService
+    {
+        return new class ($installed) extends BlockSkinService {
+            /** @param list<string> $installed */
+            public function __construct(private readonly array $installed)
+            {
+            }
+
+            public function getSkinList(string $contentType, bool $includeSuperOnly = false): array
+            {
+                return array_map(static fn (string $s): array => ['value' => $s, 'label' => $s], $this->installed);
             }
         };
     }

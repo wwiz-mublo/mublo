@@ -59,7 +59,7 @@ final class SiteEditHandlerRegistryTest extends TestCase
         $store = new SqliteBlockStore($db);
         $menus = new SqliteMenuStore($db);
         return new SiteEditHandlerRegistry(
-            new BlockOperationHandler($store, new BlockColumnBuilder()),
+            new BlockOperationHandler($store, new BlockColumnBuilder(\Tests\Unit\Service\SiteEditor\Fixture\SiteEditHarness::skins([]))),
             new BlockResourceRestoreHandler($store, $store),
             new MenuOperationHandler($menus, $menus, $menus),
             new MenuResourceRestoreHandler($menus, $menus, $menus),
