@@ -59,6 +59,20 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
     ) {
     }
 
+    /**
+     * 자리 형식을 본다. 같은 변경안의 page.add 가 만든 페이지({"page_id": {"$ref": ...}})는 실행 단계에서 확인한다.
+     *
+     * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
+     */
+    private static function assertSlot(mixed $slot): void
+    {
+        if (is_array($slot) && array_keys($slot) === ['page_id'] && is_array($slot['page_id'])
+            && ReferenceResolver::containsReference($slot['page_id'])) {
+            return;
+        }
+        BlockSlot::fromInput($slot);
+    }
+
     public function supports(string $tool, array $operation, SiteEditContext $context): bool
     {
         return in_array($tool, self::TOOLS, true);
@@ -82,7 +96,7 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
             if (array_diff(array_keys($target), ['slot']) !== []) {
                 throw $this->invalid('block.add 의 target 은 {slot} 입니다.');
             }
-            BlockSlot::fromInput($target['slot'] ?? null);
+            self::assertSlot($target['slot'] ?? null);
         } else {
             if (array_diff(array_keys($target), ['row']) !== []) {
                 throw $this->invalid("{$tool} 의 target 은 {row} 입니다.");
@@ -98,7 +112,7 @@ final class BlockOperationHandler implements SiteEditorOperationHandlerInterface
             $this->rowPatch($input['row']);
         }
         if (array_key_exists('slot', $input)) {
-            BlockSlot::fromInput($input['slot']);
+            self::assertSlot($input['slot']);
         }
         if (array_key_exists('place', $input) && !ReferenceResolver::containsReference($input['place'])) {
             $this->assertPlace($input['place']);

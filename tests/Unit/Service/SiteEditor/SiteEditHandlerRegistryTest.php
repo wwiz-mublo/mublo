@@ -65,6 +65,8 @@ final class SiteEditHandlerRegistryTest extends TestCase
             new MenuResourceRestoreHandler($menus, $menus, $menus),
             new SiteConfigOperationHandler($settings = new SqliteSiteSettings($db)),
             new SiteConfigResourceRestoreHandler($settings),
+            new \Mublo\Service\SiteEditor\Page\PageOperationHandler($pages = new \Tests\Unit\Service\SiteEditor\Fixture\SqlitePageStore($db, $store), new MenuOperationHandler($menus, $menus, $menus)),
+            new \Mublo\Service\SiteEditor\Page\PageResourceRestoreHandler($pages),
             $registry
         );
     }

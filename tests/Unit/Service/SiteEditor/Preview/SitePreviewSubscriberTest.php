@@ -58,7 +58,9 @@ final class SitePreviewSubscriberTest extends TestCase
             $this->site->menus,
             new ContractRegistry(),
             static function (): void {
-            }
+            },
+            new \Mublo\Service\Block\BlockPageReadOverlay(),
+            $this->site->pages
         );
         $this->subscriber = new SitePreviewSubscriber(
             function () {

@@ -50,7 +50,9 @@ final class MenuSiteEditTest extends TestCase
             new MenuOperationHandler($this->menus, $this->menus, $this->menus),
             new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),
             new SiteConfigOperationHandler($settings = new SqliteSiteSettings($this->db)),
-            new SiteConfigResourceRestoreHandler($settings)
+            new SiteConfigResourceRestoreHandler($settings),
+            new \Mublo\Service\SiteEditor\Page\PageOperationHandler($pages = new \Tests\Unit\Service\SiteEditor\Fixture\SqlitePageStore($this->db, $blocks), new MenuOperationHandler($this->menus, $this->menus, $this->menus)),
+            new \Mublo\Service\SiteEditor\Page\PageResourceRestoreHandler($pages)
         ), $this->recorder);
         $this->operator = SiteEditActor::admin(3, false);
 

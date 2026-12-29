@@ -10,6 +10,7 @@ use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Entity\Domain\Domain;
 use Mublo\Service\Block\BlockColumnPayloadNormalizer;
 use Mublo\Service\Block\BlockContentSanitizer;
+use Mublo\Service\Block\BlockPageReadOverlay;
 use Mublo\Service\Block\BlockReadOverlay;
 use Mublo\Service\Block\BlockSkinService;
 use Mublo\Service\Board\BoardGroupReadOverlay;
@@ -33,6 +34,7 @@ final class SitePreviewOverlayLoaderTest extends TestCase
     private ThemeReadOverlay $themeOverlay;
     private BoardReadOverlay $boardOverlay;
     private SitePreviewOverlayLoader $loader;
+    private BlockPageReadOverlay $pageOverlay;
     /** @var list<Context> */
     private array $reapplied = [];
 
@@ -55,7 +57,9 @@ final class SitePreviewOverlayLoaderTest extends TestCase
             new ContractRegistry(),
             function (Context $context): void {
                 $this->reapplied[] = $context;
-            }
+            },
+            $this->pageOverlay = new BlockPageReadOverlay(),
+            $this->site->pages
         );
     }
 
@@ -140,6 +144,29 @@ final class SitePreviewOverlayLoaderTest extends TestCase
         $this->assertSame('미리보기 상호', $snapshot?->companyConfig['name']);
         $this->assertSame('미리보기 검색 제목', $snapshot?->seoConfig['meta_title']);
         $this->assertSame([$context], $this->reapplied, '설정을 덧씌운 뒤 Context 를 다시 계산한다');
+    }
+
+    public function testNewAndChangedPagesAreOverlaidWithTheirRows(): void
+    {
+        $live = $this->site->pages->seed(self::DOMAIN, 'event', '이벤트');
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'page.add', [], ['page_code' => 'about', 'page_title' => '회사 소개']),
+            SiteEditHarness::op('op_02', 'block.add', ['slot' => ['page_id' => ['$ref' => 'op_01.result.page_id']]], ['row' => ['admin_title' => '소개'], 'columns' => [SiteEditHarness::htmlColumn('<p>a</p>')]]),
+            SiteEditHarness::op('op_03', 'page.update', ['page' => $live], ['page_title' => '여름 이벤트']),
+        ]);
+
+        $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $this->context('/p/about')));
+
+        $draft = $this->pageOverlay->pageByCode(self::DOMAIN, 'about');
+        $this->assertNotNull($draft);
+        $this->assertLessThan(0, $draft->getPageId(), '새 페이지는 음수 임시 ID');
+        $this->assertSame('회사 소개', $draft->getPageTitle());
+        $this->assertSame(['소개'], array_map(static fn ($r): string => $r->row['admin_title'], $this->blockOverlay->pageRows($draft->getPageId()) ?? []));
+        $this->assertSame('여름 이벤트', $this->pageOverlay->page($live)?->getPageTitle());
+        $this->assertSame('event', $this->pageOverlay->page($live)?->getPageCode());
+
+        $this->loader->clear();
+        $this->assertNull($this->pageOverlay->pageByCode(self::DOMAIN, 'about'));
     }
 
     public function testAnyFailureClearsEverythingAndRestoresTheLiveContext(): void

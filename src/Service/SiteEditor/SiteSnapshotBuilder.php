@@ -18,6 +18,7 @@ use Mublo\Service\Block\BlockRowService;
 use Mublo\Service\Domain\DomainSettingsService;
 use Mublo\Service\AI\HtmlBlockAiPolicy;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
+use Mublo\Service\SiteEditor\Page\PageOperationHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 
 /**
@@ -94,6 +95,7 @@ final class SiteSnapshotBuilder
                 'title' => $page->getPageTitle(),
                 'url' => $page->getUrl(),
                 'is_active' => $page->isActive(),
+                'settings' => PageOperationHandler::pick($page),
                 'rows' => array_map(fn (BlockRowSnapshot $row): array => $this->row($domainId, $row), $this->blocks->listPageRows($domainId, $page->getPageId())),
             ];
         }

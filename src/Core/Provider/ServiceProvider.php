@@ -352,6 +352,10 @@ class ServiceProvider
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Block\BlockPageService::class)
         );
         $container->singleton(
+            \Mublo\Contract\Block\BlockPageMutationInterface::class,
+            fn (DependencyContainer $c) => $c->get(\Mublo\Service\Block\BlockPageMutationGateway::class)
+        );
+        $container->singleton(
             \Mublo\Contract\Block\BlockContentCacheInvalidatorInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Block\BlockContentCacheInvalidator::class)
         );
@@ -442,7 +446,9 @@ class ServiceProvider
                 $c->get(\Mublo\Contract\Block\BlockMutationInterface::class),
                 $c->get(\Mublo\Contract\Menu\MenuTreeManagementInterface::class),
                 $c->get(ContractRegistry::class),
-                static fn (Context $context) => $c->get(ContextBuilder::class)->reapplyThemeOverlay($context)
+                static fn (Context $context) => $c->get(ContextBuilder::class)->reapplyThemeOverlay($context),
+                $c->get(\Mublo\Service\Block\BlockPageReadOverlay::class),
+                $c->get(\Mublo\Contract\Block\BlockPageMutationInterface::class)
             )
         );
         $container->singleton(

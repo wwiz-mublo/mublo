@@ -3,6 +3,10 @@ declare(strict_types=1);
 namespace Mublo\Service\Block;
 
 use Mublo\Contract\Block\BlockPageQueryInterface;
+use Mublo\Contract\Site\SiteMutationContext;
+use Mublo\Contract\Site\SiteMutationFingerprint;
+use Mublo\Contract\Site\SiteMutationRecorderInterface;
+use Mublo\Contract\Site\SiteMutationScope;
 use Mublo\Repository\Block\BlockPageRepository;
 use Mublo\Repository\Block\BlockRowRepository;
 use Mublo\Entity\Block\BlockPage;
@@ -23,6 +27,7 @@ use Mublo\Helper\Form\FormHelper;
  * - 페이지 CRUD 비즈니스 로직
  * - 유효성 검증
  * - BlockPageQueryInterface(안정 API) 구현 — 확장의 읽기 전용 통로
+ * - 바꾼 페이지를 사이트 변경 기록(block_page:ID)에 남김 — 관리자 화면과 사이트 편집이 같은 규칙
  *
  * 금지:
  * - Request/Response 직접 처리 (Controller 담당)
@@ -39,6 +44,8 @@ class BlockPageService implements BlockPageQueryInterface
     private BlockPageRepository $repository;
     private BlockRowRepository $rowRepository;
     private ?EventDispatcher $eventDispatcher;
+    private ?SiteMutationRecorderInterface $mutationRecorder;
+    private ?BlockPageReadOverlay $readOverlay;
 
     /**
      * 페이지 코드 예약어 목록
@@ -61,11 +68,64 @@ class BlockPageService implements BlockPageQueryInterface
     public function __construct(
         BlockPageRepository $repository,
         BlockRowRepository $rowRepository,
-        ?EventDispatcher $eventDispatcher = null
+        ?EventDispatcher $eventDispatcher = null,
+        ?SiteMutationRecorderInterface $mutationRecorder = null,
+        ?BlockPageReadOverlay $readOverlay = null
     ) {
         $this->repository = $repository;
         $this->rowRepository = $rowRepository;
         $this->eventDispatcher = $eventDispatcher;
+        $this->mutationRecorder = $mutationRecorder;
+        $this->readOverlay = $readOverlay;
+    }
+
+    /**
+     * 페이지 쓰기를 사이트 변경 기록과 함께 한다.
+     *
+     * 호출자가 문맥을 넘기면 거기에 바뀐 페이지를 담기만 하고(기록은 호출자 몫), 넘기지 않으면 지금 범위의
+     * 주체로 문맥을 만들어 같은 트랜잭션에서 기록한다. 기록기도 문맥도 없으면 예전처럼 쓰기만 한다.
+     *
+     * @param callable(?SiteMutationContext): Result $write
+     */
+    private function mutate(int $domainId, ?SiteMutationContext $context, callable $write): Result
+    {
+        if ($context === null && $this->mutationRecorder === null) {
+            return $write(null);
+        }
+        if ($context !== null && $context->domainId !== $domainId) {
+            throw new \InvalidArgumentException('Site mutation context domain does not match the page domain.');
+        }
+        $owns = $context === null;
+        $context ??= SiteMutationScope::context($domainId);
+        return $this->repository->getDb()->transaction(function () use ($write, $context, $owns): Result {
+            $result = $write($context);
+            if ($owns && $result->isSuccess() && !$context->isEmpty()) {
+                $this->mutationRecorder?->record($context);
+            }
+            return $result;
+        });
+    }
+
+    /** 페이지의 지금 모습을 변경 문맥에 담는다. 지웠거나 숨겨 지운 페이지는 삭제 표시로. */
+    private function recordPage(?SiteMutationContext $context, int $pageId): void
+    {
+        if ($context === null) {
+            return;
+        }
+        $page = $this->repository->find($pageId);
+        $context->changed(
+            self::resourceId($pageId),
+            'block_page',
+            SiteMutationFingerprint::hash($page === null || $page->isDeleted()
+                ? ['deleted' => true, 'page_id' => $pageId]
+                : $page->toArray())
+        );
+    }
+
+    /** 사이트 변경 기록의 페이지 자원 ID. */
+    public static function resourceId(int $pageId): string
+    {
+        return 'block_page:' . $pageId;
     }
 
     /**
@@ -100,7 +160,8 @@ class BlockPageService implements BlockPageQueryInterface
      */
     public function getPages(int $domainId): array
     {
-        return $this->repository->findByDomain($domainId);
+        $pages = $this->repository->findByDomain($domainId);
+        return $this->readOverlay?->pages($domainId, $pages) ?? $pages;
     }
 
     /**
@@ -111,7 +172,9 @@ class BlockPageService implements BlockPageQueryInterface
      */
     public function getActivePages(int $domainId): array
     {
-        return $this->repository->findActiveByDomain($domainId);
+        $pages = $this->repository->findActiveByDomain($domainId);
+        $overlaid = $this->readOverlay?->pages($domainId, $pages);
+        return $overlaid === null ? $pages : array_values(array_filter($overlaid, static fn (BlockPage $p): bool => $p->isActive()));
     }
 
     /**
@@ -121,7 +184,7 @@ class BlockPageService implements BlockPageQueryInterface
      */
     public function getPage(int $pageId, ?int $domainId = null): ?BlockPage
     {
-        $page = $this->repository->find($pageId);
+        $page = $this->readOverlay?->page($pageId) ?? $this->repository->find($pageId);
 
         if ($page && $domainId !== null && $page->getDomainId() !== $domainId) {
             return null;
@@ -135,7 +198,7 @@ class BlockPageService implements BlockPageQueryInterface
      */
     public function getPageByCode(int $domainId, string $code): ?BlockPage
     {
-        return $this->repository->findByCode($domainId, $code);
+        return $this->readOverlay?->pageByCode($domainId, $code) ?? $this->repository->findByCode($domainId, $code);
     }
 
     /**
@@ -145,7 +208,7 @@ class BlockPageService implements BlockPageQueryInterface
      */
     public function findActiveByCode(int $domainId, string $pageCode): ?BlockPage
     {
-        return $this->repository->findByCode($domainId, $pageCode);
+        return $this->getPageByCode($domainId, $pageCode);
     }
 
     /**
@@ -155,7 +218,12 @@ class BlockPageService implements BlockPageQueryInterface
      * @param array $data 페이지 데이터
      * @return Result
      */
-    public function createPage(int $domainId, array $data): Result
+    public function createPage(int $domainId, array $data, ?SiteMutationContext $mutationContext = null): Result
+    {
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doCreatePage($domainId, $data, $context));
+    }
+
+    private function doCreatePage(int $domainId, array $data, ?SiteMutationContext $mutationContext): Result
     {
         // 필수 필드 검증
         if (empty($data['page_code']) || empty($data['page_title'])) {
@@ -183,6 +251,7 @@ class BlockPageService implements BlockPageQueryInterface
         $pageId = $this->repository->create($insertData);
 
         if ($pageId) {
+            $this->recordPage($mutationContext, $pageId);
             $this->dispatchAfterCommit($domainId, new BlockPageCreatedEvent(
                 $domainId,
                 $pageId,
@@ -202,13 +271,19 @@ class BlockPageService implements BlockPageQueryInterface
      * @param array $data 수정 데이터
      * @return Result
      */
-    public function updatePage(int $pageId, array $data, ?int $domainId = null): Result
+    public function updatePage(int $pageId, array $data, ?int $domainId = null, ?SiteMutationContext $mutationContext = null): Result
     {
         $page = $this->repository->find($pageId);
 
         if (!$page || ($domainId !== null && $page->getDomainId() !== $domainId)) {
             return Result::failure('페이지를 찾을 수 없습니다.');
         }
+
+        return $this->mutate($page->getDomainId(), $mutationContext, fn (?SiteMutationContext $context): Result => $this->doUpdatePage($pageId, $page, $data, $context));
+    }
+
+    private function doUpdatePage(int $pageId, BlockPage $page, array $data, ?SiteMutationContext $mutationContext): Result
+    {
 
         // 코드 변경 시 유효성 및 중복 검사
         if (!empty($data['page_code']) && $data['page_code'] !== $page->getPageCode()) {
@@ -232,6 +307,7 @@ class BlockPageService implements BlockPageQueryInterface
         $affected = $this->repository->update($pageId, $updateData);
 
         if ($affected >= 0) {
+            $this->recordPage($mutationContext, $pageId);
             $this->dispatchAfterCommit($page->getDomainId(), new BlockPageUpdatedEvent(
                 $page->getDomainId(),
                 $pageId,
@@ -251,13 +327,19 @@ class BlockPageService implements BlockPageQueryInterface
      * @param int $pageId 페이지 ID
      * @return Result
      */
-    public function deletePage(int $pageId, ?int $domainId = null): Result
+    public function deletePage(int $pageId, ?int $domainId = null, ?SiteMutationContext $mutationContext = null): Result
     {
         $page = $this->repository->find($pageId);
 
         if (!$page || ($domainId !== null && $page->getDomainId() !== $domainId)) {
             return Result::failure('페이지를 찾을 수 없습니다.');
         }
+
+        return $this->mutate($page->getDomainId(), $mutationContext, fn (?SiteMutationContext $context): Result => $this->doDeletePage($pageId, $page, $context));
+    }
+
+    private function doDeletePage(int $pageId, BlockPage $page, ?SiteMutationContext $mutationContext): Result
+    {
 
         // 연결된 행이 있는지 확인
         $rowCount = $this->rowRepository->countByPage($pageId);
@@ -271,6 +353,7 @@ class BlockPageService implements BlockPageQueryInterface
         $affected = $this->repository->delete($pageId);
 
         if ($affected > 0) {
+            $this->recordPage($mutationContext, $pageId);
             $this->dispatchAfterCommit($domainId, new BlockPageDeletedEvent($domainId, $pageCode));
             return Result::success('페이지가 삭제되었습니다.');
         }
@@ -283,7 +366,7 @@ class BlockPageService implements BlockPageQueryInterface
      *
      * 연결된 행/콘텐츠를 보존한 채 목록에서만 숨김
      */
-    public function softDeletePage(int $pageId, int $domainId): Result
+    public function softDeletePage(int $pageId, int $domainId, ?SiteMutationContext $mutationContext = null): Result
     {
         $page = $this->repository->find($pageId);
 
@@ -291,9 +374,16 @@ class BlockPageService implements BlockPageQueryInterface
             return Result::failure('페이지를 찾을 수 없습니다.');
         }
 
+        return $this->mutate($domainId, $mutationContext, fn (?SiteMutationContext $context): Result => $this->doSoftDeletePage($pageId, $page, $context));
+    }
+
+    private function doSoftDeletePage(int $pageId, BlockPage $page, ?SiteMutationContext $mutationContext): Result
+    {
+        $domainId = $page->getDomainId();
         $affected = $this->repository->update($pageId, ['is_deleted' => 1]);
 
         if ($affected > 0) {
+            $this->recordPage($mutationContext, $pageId);
             $this->dispatchAfterCommit($domainId, new BlockPageDeletedEvent($domainId, $page->getPageCode()));
             return Result::success('페이지가 삭제되었습니다.');
         }

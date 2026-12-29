@@ -64,7 +64,9 @@ final class SiteEditEngineTest extends TestCase
             new MenuOperationHandler($menus = new SqliteMenuStore($this->db), $menus, $menus),
             new MenuResourceRestoreHandler($menus, $menus, $menus),
             new SiteConfigOperationHandler($settings = new SqliteSiteSettings($this->db)),
-            new SiteConfigResourceRestoreHandler($settings)
+            new SiteConfigResourceRestoreHandler($settings),
+            new \Mublo\Service\SiteEditor\Page\PageOperationHandler($pages = new \Tests\Unit\Service\SiteEditor\Fixture\SqlitePageStore($this->db, $this->blocks), new MenuOperationHandler($menus, $menus, $menus)),
+            new \Mublo\Service\SiteEditor\Page\PageResourceRestoreHandler($pages)
         );
         $this->engine = new SiteEditEngine($this->db, $this->changeSets, $registry, $this->recorder);
         $this->operator = SiteEditActor::admin(3, false);

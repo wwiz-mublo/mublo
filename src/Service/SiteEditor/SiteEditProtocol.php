@@ -43,6 +43,13 @@ final class SiteEditProtocol
         'block.toggle' => ['group' => 'block', 'target' => '{row}', 'input' => '{active: bool}', 'summary' => '행을 보이거나 숨긴다.'],
         'block.remove' => ['group' => 'block', 'target' => '{row}', 'input' => '{}', 'summary' => '행을 지운다.'],
         'block.duplicate' => ['group' => 'block', 'target' => '{row}', 'input' => '{slot?, place?}', 'summary' => '행을 복제한다. 자리를 주지 않으면 원래 자리 바로 뒤.'],
+        'page.add' => [
+            'group' => 'page',
+            'target' => '{}',
+            'input' => '{page_code, page_title, page_description?, seo_title?, seo_description?, seo_keywords?, layout_type?, use_header?, use_footer?, use_fullpage?, custom_width?, allow_level?, is_active?, ..., menu?: {parent: 배치ID|null, place?}}',
+            'summary' => '블록 페이지(/p/코드)를 만든다. 본문은 block.add 의 slot {page_id} 로 넣는다. menu 를 주면 메인 메뉴에도 놓는다.',
+        ],
+        'page.update' => ['group' => 'page', 'target' => '{page: 페이지ID}', 'input' => 'page.add 설정(page_code·menu 제외)', 'summary' => '블록 페이지 설정을 고친다. 주소(page_code)는 바꾸지 않고 삭제는 없다.'],
         'menu.add' => [
             'group' => 'menu',
             'target' => '{parent: 배치ID|null}',

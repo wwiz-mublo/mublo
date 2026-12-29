@@ -175,6 +175,21 @@ final class SiteEditPlannerTest extends TestCase
         self::assertArrayHasKey('pc_style', $data['display_fields']['style']);
     }
 
+    public function testOnlyTheViewedPageCarriesItsSettings(): void
+    {
+        $page = static fn (int $id, string $code): array => [
+            'slot' => ['page_id' => $id], 'page_code' => $code, 'title' => $code, 'is_active' => true,
+            'settings' => ['page_title' => $code, 'layout_type' => 1], 'rows' => [],
+        ];
+        $snapshot = ['tools' => [], 'blocks' => ['positions' => [], 'slots' => [], 'pages' => [$page(12, 'about'), $page(13, 'event')]]];
+
+        $user = (new SiteEditPromptBuilder())->build($snapshot, '제목 바꿔줘', 'page:12')['user'];
+        $data = json_decode(substr($user, (int) strpos($user, '{')), true);
+
+        self::assertSame(['page_title' => 'about', 'layout_type' => 1], $data['block_pages'][0]['settings']);
+        self::assertArrayNotHasKey('settings', $data['block_pages'][1]);
+    }
+
     public function testFocusIdsMapToScreens(): void
     {
         $this->assertSame(['label' => '메인 화면', 'menu' => '__index__', 'page_id' => null], SiteEditPromptBuilder::focus('screen:main'));

@@ -120,6 +120,50 @@ class BlockPageServiceTest extends TestCase
         $this->assertEquals(10, $result->get('page_id'));
     }
 
+    public function testWritesAreRecordedAsSiteChangesInOneTransaction(): void
+    {
+        $db = \Tests\Unit\Service\SiteEditor\Fixture\SiteEditSqlite::create();
+        $this->repositoryMock->method('getDb')->willReturn($db);
+        $this->repositoryMock->method('existsByCode')->willReturn(false);
+        $this->repositoryMock->method('create')->willReturn(10);
+        $this->repositoryMock->method('find')->willReturn(BlockPage::fromArray(['page_id' => 10, 'domain_id' => 1, 'page_code' => 'new-page', 'page_title' => '새 페이지']));
+        $recorded = [];
+        $recorder = $this->createMock(\Mublo\Contract\Site\SiteMutationRecorderInterface::class);
+        $recorder->method('record')->willReturnCallback(function (\Mublo\Contract\Site\SiteMutationContext $context) use (&$recorded, $db): \Mublo\Contract\Site\SiteMutationReceipt {
+            $this->assertTrue($db->inTransaction(), '기록은 쓰기와 같은 트랜잭션에서');
+            foreach ($context->resources() as $resource) {
+                $recorded[] = [$resource->resourceId, $resource->resourceType];
+            }
+            return new \Mublo\Contract\Site\SiteMutationReceipt(1, 1, 1, $context->source, null, []);
+        });
+        $service = new BlockPageService($this->repositoryMock, $this->rowRepositoryMock, null, $recorder);
+
+        $this->assertTrue($service->createPage(1, ['page_code' => 'new-page', 'page_title' => '새 페이지'])->isSuccess());
+        $this->assertSame([['block_page:10', 'block_page']], $recorded);
+
+        // 호출자가 문맥을 넘기면 담기만 하고 기록은 호출자 몫이다.
+        $context = \Mublo\Contract\Site\SiteMutationContext::create(1, \Mublo\Contract\Site\SiteMutationContext::SOURCE_ADMIN);
+        $this->repositoryMock->method('update')->willReturn(1);
+        $this->assertTrue($service->updatePage(10, ['page_title' => '바꾼 제목'], 1, $context)->isSuccess());
+        $this->assertCount(1, $recorded);
+        $this->assertSame(['block_page:10'], array_map(static fn ($r): string => $r->resourceId, $context->resources()));
+    }
+
+    public function testPreviewOverlayIsReadBeforeTheDatabase(): void
+    {
+        $overlay = new \Mublo\Service\Block\BlockPageReadOverlay();
+        $overlay->replacePages(1, [BlockPage::fromArray(['page_id' => -1, 'domain_id' => 1, 'page_code' => 'draft', 'page_title' => '새 페이지'])]);
+        $live = BlockPage::fromArray(['page_id' => 3, 'domain_id' => 1, 'page_code' => 'live', 'page_title' => '운영']);
+        $this->repositoryMock->method('findByCode')->willReturn(null);
+        $this->repositoryMock->method('findByDomain')->willReturn([$live]);
+        $service = new BlockPageService($this->repositoryMock, $this->rowRepositoryMock, null, null, $overlay);
+
+        $this->assertSame(-1, $service->getPageByCode(1, 'draft')?->getPageId());
+        $this->assertSame(-1, $service->findActiveByCode(1, 'draft')?->getPageId());
+        $this->assertSame(['live', 'draft'], array_map(static fn (BlockPage $p): string => $p->getPageCode(), $service->getPages(1)));
+        $this->assertNull($service->getPageByCode(2, 'draft'), '다른 사이트에는 보이지 않는다');
+    }
+
     public function testCreatePageFailsWhenRepositoryReturnsZero(): void
     {
         // Given: Repository create 실패

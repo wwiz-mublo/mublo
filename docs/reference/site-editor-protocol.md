@@ -68,7 +68,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 
 - 최상위 키는 이 넷뿐이다. `summary` 500자 이하, `operations` 1~20개.
 - `op_id` 는 `op_01` 형식, 변경안 안에서 겹치지 않는다. 적용 순서는 배열 순서다.
-- 앞 operation 결과는 `{"$ref": "op_01.result.group_id"}` 로 가리킨다(새로 만든 그룹 ID 를 게시판 target 에 넣을 때 등).
+- 앞 operation 결과는 `{"$ref": "op_01.result.group_id"}` 로 가리킨다(새로 만든 그룹 ID 를 게시판 target 에 넣을 때, 새 페이지 ID 를 블록 자리 `{"page_id": {"$ref": "op_01.result.page_id"}}` 에 넣을 때 등).
 - `observed_site_revision` 은 앱이 읽은 스냅샷의 `site_revision` 을 적는 기록용이다. 충돌 판정은 서버가 미리보기 때 잡은 자원별 revision 으로 한다.
 - 같은 변경안을 다시 보내면 적용 전 묶음을 다시 쓴다(`reused: true`).
 
@@ -85,6 +85,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `block.toggle` | `{row}` | `{active}` |
 | `block.remove` | `{row}` | `{}` |
 | `block.duplicate` | `{row}` | `{slot?, place?}` — 없으면 바로 뒤 |
+| `page.add` | `{}` | `{page_code, page_title, page_description?, seo_title?, seo_description?, seo_keywords?, layout_type?, use_fullpage?, custom_width?, sidebar_left_width?, sidebar_left_mobile?, sidebar_right_width?, sidebar_right_mobile?, use_header?, use_footer?, allow_level?, is_active?, menu?: {parent: 배치ID\|null, place?}}` — 블록 페이지(`/p/page_code`)를 만든다. 결과는 `{page_id, page_code, url, menu?}` |
+| `page.update` | `{page: 페이지ID}` | page.add 설정 중 고칠 것(`page_code`·`menu` 제외) |
 | `menu.add` | `{parent: 배치ID\|null}` | `{label, url?, target?, visibility?, min_level?, show_on_pc?, show_on_mobile?, is_active?, icon?, place?}` |
 | `menu.update` | `{menu: 배치ID}` | menu.add 필드(place 제외) |
 | `menu.move` | `{menu: 배치ID}` | `{parent?, place?}` |
@@ -100,6 +102,14 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 **블록 자리(slot)** — `{"position": "index"}`, `{"position": "left", "menu": "community"}`, `{"page_id": 12}`.
 `menu` 가 `__index__` 이면 메인 화면 전용 자리다. `index`(메인 화면 본문)는 메뉴 범위가 없어 `menu` 를 주어도 버린다. 위치 이름은 `snapshot.blocks.positions` 에 있다.
 `row.is_active` 를 주지 않은 새 행은 보이는 행으로 만든다.
+
+**블록 페이지** — 관리자 **블록 페이지** 화면과 같은 값이다.
+
+- `page_code` 는 영문 소문자·숫자·하이픈 2~50자이고 예약어(`admin`, `board`, `p` 등)와 이미 쓴(지운 페이지 포함) 코드는 거절한다. 만든 뒤에는 바꾸지 않는다.
+- 글 값은 태그 없이 `page_title` 1~100자, `page_description` 500자(줄바꿈 가능), `seo_title` 200자, `seo_description` 300자, `seo_keywords` 255자. `null` 이나 빈 문자열은 지운다.
+- `layout_type` 1~4(1단·2단 좌측·2단 우측·3단), `use_fullpage` 0~2(최대넓이·와이드·사용자 지정), `custom_width` 300~2400, 사이드바 너비 0~500, `allow_level` 0~255, 나머지는 true/false.
+- 페이지를 만들면 코어가 적용 뒤에 메뉴 항목을 자동 등록한다(트리에는 놓지 않는다). `menu` 를 주면 그 항목을 지금 만들어 트리에 놓는다 — 미리보기에 보이고 묶음째 되돌아간다. 같은 페이지를 `menu.add` 로 따로 넣으면 메뉴 항목이 둘이 된다.
+- 되돌리기는 만든 페이지를 그 안의 블록·메뉴와 함께 지운다. 그 뒤 다른 블록이 들어왔으면 거절한다. 페이지 삭제 도구는 없다.
 
 **순서(place)** — `{"before": 행ID}`, `{"after": 행ID}`, `{"index": 0}`. 없으면 자리의 끝. 메뉴도 같다(배치ID 기준).
 
@@ -133,7 +143,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 
 - include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
 - 시스템 메뉴(`system: true`)는 트리에서 뺄 수 없고, 확장이 관리하는 메뉴(`locked: true`)와 함께 이름·표시 여부만 바꾼다.
-- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 로고 업로드, 게시판 삭제는 도구에 없다.
+- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 로고 업로드, 게시판·블록 페이지 삭제, 페이지 주소 변경은 도구에 없다.
 - 분석·추적 코드(GA·GTM 등), 사이트 소유 확인 코드, 사용자 스크립트, robots.txt 는 관리자 화면에서만 고친다.
 
 ## 스냅샷
@@ -146,7 +156,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `site.config`, `site.company`, `site.seo`, `site.theme` | `site.update`·`company.update`·`seo.update`·`theme.apply` 가 고치는 값만 |
 | `blocks.positions` | 쓸 수 있는 위치 이름 |
 | `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
-| `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`)와 그 행 |
+| `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`, `is_active`, `settings` — page.update 로 고칠 수 있는 값)와 그 행 |
 | `menus[]` | 메인 메뉴 트리 배치(`placement_id`, `menu_code`, `parent_code`, `depth`, `label`, `url`, `system`, `locked` …). 메뉴 도구의 `menu`·`parent` 에는 `placement_id` 를 쓴다 |
 | `boards` | `{groups[], boards[]}` — 그룹(`group_id`, `group_slug`, `group_name`)과 게시판(`board_id`, `board_slug`, `group_id`, `article_count`, `settings` …). Board 가 없으면 `null` |
 | `tools` | 도구 → 선택지(capabilities 와 같다) |
