@@ -20,6 +20,8 @@ use Mublo\Core\Context\Context;
 use Mublo\Core\Event\EventDispatcher;
 use Mublo\Core\Rendering\AssetManager;
 use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Contract\SiteEditor\ListItemsContentSchema;
+use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
 use Mublo\Enum\Block\BlockContentKind;
 use Mublo\Infrastructure\Database\Database;
 use Mublo\Plugin\Faq\Block\FaqConfigForm;
@@ -155,6 +157,19 @@ class FaqProvider implements ExtensionProviderInterface, InstallableExtensionInt
                 'itemsProvider' => FaqItemsProvider::class,
                 'hasStyle' => true,
             ]
+        );
+
+        // 사이트 편집의 블록 칸 규격 — 관리자 블록 설정 화면처럼 FAQ 분류를 고른다. 비우면 전체 분류.
+        // Closure = 지연 생성. 사이트 편집 요청이 아니면 만들어지지 않는다.
+        $container->get(ContractRegistry::class)->register(
+            SiteEditorContentSchemaInterface::class,
+            'faq',
+            fn(): ListItemsContentSchema => new ListItemsContentSchema(
+                ['faq'],
+                fn(int $domainId): array => $container->get(FaqItemsProvider::class)->getItems($domainId),
+                0,
+                'items 를 비우면 모든 분류의 FAQ 를 보여 준다.'
+            )
         );
     }
 

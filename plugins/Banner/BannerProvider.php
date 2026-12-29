@@ -5,6 +5,9 @@ namespace Mublo\Plugin\Banner;
 use Mublo\Contract\DataResetResult;
 use Mublo\Contract\Block\BlockContentCacheInvalidatorInterface;
 use Mublo\Core\Block\BlockRegistry;
+use Mublo\Core\Registry\ContractRegistry;
+use Mublo\Contract\SiteEditor\ListItemsContentSchema;
+use Mublo\Contract\SiteEditor\SiteEditorContentSchemaInterface;
 use Mublo\Contract\DataResettableInterface;
 use Mublo\Contract\DataResetFilesystemInterface;
 use Mublo\Core\Extension\ExtensionProviderInterface;
@@ -109,6 +112,22 @@ class BannerProvider implements ExtensionProviderInterface, DataResettableInterf
                 'adminScript' => '/serve/plugin/Banner/assets/js/block-banner.js',
                 'adminScriptInit' => 'MubloBlockBanner',
             ]
+        );
+
+        // 사이트 편집의 블록 칸 규격 — 관리자 블록 설정 화면(block-banner.js)처럼 활성 배너를 id 로 고른다.
+        // Closure = 지연 생성. 사이트 편집 요청이 아니면 만들어지지 않는다.
+        $container->get(ContractRegistry::class)->register(
+            SiteEditorContentSchemaInterface::class,
+            'banner',
+            fn(): ListItemsContentSchema => new ListItemsContentSchema(
+                ['banner'],
+                fn(int $domainId): array => array_map(
+                    static fn(array $banner): array => ['id' => $banner['id'], 'label' => (string) $banner['label']],
+                    $container->get(BannerService::class)->getListForBlock($domainId)
+                ),
+                1,
+                '여러 개를 고르면 스킨이 차례로(슬라이드 등) 보여 준다. 기간이 지난 배너는 화면에 나오지 않는다.'
+            )
         );
 
     }

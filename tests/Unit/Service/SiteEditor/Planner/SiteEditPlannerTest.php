@@ -151,6 +151,30 @@ final class SiteEditPlannerTest extends TestCase
         $this->planner()->plan(self::DOMAIN, $this->operator, str_repeat('가', SiteEditPromptBuilder::MAX_REQUEST_LENGTH + 1), '');
     }
 
+    /** 표시 키 목록은 타입마다 되풀이되므로 묶음 이름으로, 긴 후보 목록은 잘라 프롬프트에 싣는다. */
+    public function testContentTypesAreCompactedForThePrompt(): void
+    {
+        $snapshot = [
+            'tools' => [],
+            'content_types' => [
+                ['content_type' => 'board', 'editable' => true, 'display' => ['pc_count', 'mo_count', 'aos', 'aos_duration'],
+                 'items' => ['mode' => 'list', 'candidates' => array_map(static fn (int $i): array => ['id' => "b{$i}", 'label' => "게시판{$i}"], range(1, 40))]],
+                ['content_type' => 'survey', 'editable' => false],
+            ],
+            'display_fields' => \Mublo\Core\Block\BlockDisplayOptions::describe(['count' => true, 'style' => true, 'aos' => true]),
+        ];
+
+        $user = (new SiteEditPromptBuilder())->build($snapshot, '최신글 넣어줘', 'screen:main')['user'];
+        $data = json_decode(substr($user, (int) strpos($user, '{')), true);
+
+        self::assertSame(['count', 'aos'], $data['content_types'][0]['display']);
+        self::assertCount(30, $data['content_types'][0]['items']['candidates']);
+        self::assertTrue($data['content_types'][0]['items']['more']);
+        self::assertCount(1, $data['content_types'], '고칠 수 없는 타입은 싣지 않는다');
+        self::assertSame(['count', 'style', 'aos'], array_keys($data['display_fields']));
+        self::assertArrayHasKey('pc_style', $data['display_fields']['style']);
+    }
+
     public function testFocusIdsMapToScreens(): void
     {
         $this->assertSame(['label' => '메인 화면', 'menu' => '__index__', 'page_id' => null], SiteEditPromptBuilder::focus('screen:main'));
