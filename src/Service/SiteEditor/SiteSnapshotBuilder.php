@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Mublo\Service\SiteEditor;
 
+use Mublo\Service\AI\AiAssetService;
 use Mublo\Enum\Block\BlockPosition;
 use Mublo\Contract\Block\BlockMutationInterface;
 use Mublo\Contract\Block\BlockPageQueryInterface;
@@ -39,7 +40,9 @@ final class SiteSnapshotBuilder
         private readonly BlockPageQueryInterface $pages,
         private readonly MenuTreeManagementInterface $tree,
         private readonly BlockColumnBuilder $columns,
-        private readonly ContractRegistry $contracts
+        private readonly ContractRegistry $contracts,
+        // 없으면 assets 는 빈 목록이다(site.images 로 고를 이미지가 없다).
+        private readonly ?AiAssetService $assets = null
     ) {
     }
 
@@ -55,7 +58,13 @@ final class SiteSnapshotBuilder
                 'company' => SiteConfigOperationHandler::pick($this->settings->getCompanyConfig($domainId), SiteConfigOperationHandler::COMPANY_FIELDS),
                 'seo' => SiteConfigOperationHandler::pick($this->settings->getSeoConfig($domainId), SiteConfigOperationHandler::SEO_FIELDS),
                 'theme' => SiteConfigOperationHandler::pick($this->settings->getThemeConfig($domainId), SiteConfigOperationHandler::THEME_FIELDS),
+                'images' => array_map(
+                    static fn (mixed $path): ?string => is_string($path) && $path !== '' ? $path : null,
+                    SiteConfigOperationHandler::pick($this->settings->getSeoConfig($domainId), array_keys(SiteConfigOperationHandler::IMAGE_FIELDS))
+                ),
             ],
+            // site.images 로 고를 수 있는 AI 자산 이미지(최근 50개). 픽셀은 싣지 않는다.
+            'assets' => $this->assets?->listImages($domainId) ?? [],
             'blocks' => $this->blocks($domainId, $placements),
             'menus' => array_map([$this, 'menu'], $placements),
             'boards' => $this->boards($domainId),

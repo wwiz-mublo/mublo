@@ -85,6 +85,7 @@ $container->get(ContractRegistry::class)->bind(
 1. **연결 확인** — `GET capabilities`. `protocol_version` 이 앱이 아는 버전인지, 받은 `scopes` 가 기대한 것인지 본다.
 2. **상태 읽기** — `GET snapshot`. 요청마다 새로 읽는다(다른 사람이 관리자 화면에서 고쳤을 수 있다).
    상품처럼 스냅샷에 후보 일부만 실리는 칸 아이템은 `GET content-items?type=product&q=…` 로 찾는다. AI 에 검색 도구로 쥐여 주면 된다.
+   로고·파비콘으로 쓸 이미지는 `POST assets?name=logo.png` 에 파일 바이트를 그대로 본문으로 올려(multipart 아님, 서명은 이 본문의 해시) `asset_id` 를 받고, `site.images` 에 `{"asset_id": N}` 으로 쓴다. AI 는 이미지를 보지 못하니 운영자가 고르게 하는 편이 낫다.
 3. **변경안 만들기** — AI 에 사용자 요청과 함께 스냅샷, `capabilities.tools`(도구 설명과 선택지), 프로토콜 문서의 변경안 형식을 준다. 응답은 변경안 JSON 하나만 받는다.
 4. **검증** — `POST plans/validate`. 422 면 `message` 를 AI 에 돌려주고 다시 만들게 한다(몇 번까지 할지는 앱이 정한다).
 5. **미리보기** — `POST change-sets/{id}/preview`. `사이트 주소 + preview_url` 을 앱 안 웹뷰나 브라우저로 연다. `results`·`warnings` 를 함께 보여 준다.

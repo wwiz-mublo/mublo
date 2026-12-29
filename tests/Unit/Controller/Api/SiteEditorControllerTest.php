@@ -14,6 +14,7 @@ use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Core\Response\JsonResponse;
 use Mublo\Entity\Block\BlockPage;
 use Mublo\Entity\Domain\Domain;
+use Mublo\Service\AI\AiAssetService;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Preview\SitePreviewSubscriber;
 use Mublo\Service\SiteEditor\SiteEditProtocol;
@@ -208,13 +209,60 @@ final class SiteEditorControllerTest extends TestCase
         }
     }
 
+    public function testImageAssetsAreListedInTheSnapshotAndUploadedAsRawBytes(): void
+    {
+        $image = ['asset_id' => 5, 'title' => '로고', 'name' => '로고.png', 'mime_type' => 'image/png', 'width' => 400, 'height' => 100, 'size' => 900, 'created_at' => null];
+        $assets = $this->createMock(AiAssetService::class);
+        $assets->method('listImages')->willReturn([$image]);
+        $imports = [];
+        $assets->method('importImage')->willReturnCallback(function (string $bytes, string $name, int $domainId) use (&$imports, $image): array {
+            $imports[] = [$bytes, $name, $domainId];
+            if ($name === 'bad.png') {
+                throw new \InvalidArgumentException('실제 형식이 확장자와 맞지 않거나 올바르지 않은 이미지입니다: png');
+            }
+            return $image + ['duplicate' => false];
+        });
+        $limits = [];
+        $body = function (int $max) use (&$limits): string {
+            $limits[] = $max;
+            return 'PNG-BYTES';
+        };
+        $this->site->settings->seed(self::DOMAIN, 'seo', ['favicon' => '/storage/D7/site/old.ico']);
+
+        $this->authenticate(self::DOMAIN, [SiteEditProtocol::SCOPE_READ]);
+        $snapshot = self::data($this->controller($assets)->snapshot(...$this->request('GET')));
+        self::assertSame([$image], $snapshot['assets']);
+        self::assertSame('/storage/D7/site/old.ico', $snapshot['site']['images']['favicon']);
+        self::assertNull($snapshot['site']['images']['logo_pc'], '비어 있는 이미지는 null');
+        self::assertSame(['assets' => [$image]], self::data($this->controller($assets)->assets(...$this->request('GET'))));
+        $denied = $this->controller($assets, $body)->uploadAsset(...$this->query(['name' => 'logo.png'], 'POST'));
+        self::assertSame('SCOPE_REQUIRED', self::data($denied)['error_code'], '올리기는 plan 권한이 필요합니다.');
+        self::assertSame([], $imports);
+
+        $this->contracts = new ContractRegistry();
+        $this->authenticate(self::DOMAIN, self::ALL);
+        $uploaded = $this->controller($assets, $body)->uploadAsset(...$this->query(['name' => 'logo.png'], 'POST'));
+        self::assertSame(200, $uploaded->getStatusCode());
+        self::assertSame(['asset' => $image + ['duplicate' => false]], self::data($uploaded));
+        self::assertSame([['PNG-BYTES', 'logo.png', self::DOMAIN]], $imports);
+        self::assertSame([20 * 1024 * 1024 + 1], $limits, '상한보다 1바이트만 더 읽어 넘침을 알아챈다');
+
+        $bad = $this->controller($assets, $body)->uploadAsset(...$this->query(['name' => 'bad.png'], 'POST'));
+        self::assertSame(422, $bad->getStatusCode());
+        self::assertSame('OPERATION_INVALID', self::data($bad)['error_code']);
+
+        $none = $this->controller()->uploadAsset(...$this->query(['name' => 'logo.png'], 'POST'));
+        self::assertSame('OPERATION_FAILED', self::data($none)['error_code']);
+        self::assertSame(['assets' => []], self::data($this->controller()->assets(...$this->request('GET'))));
+    }
+
     /**
      * @param array<string,string> $query
      * @return array{0:Request,1:Context}
      */
-    private function query(array $query): array
+    private function query(array $query, string $method = 'GET'): array
     {
-        $request = new Request('GET', '/api/v1/site-editor/content-items', $query);
+        $request = new Request($method, '/api/v1/site-editor/content-items', $query);
         $context = new Context($request);
         $context->setDomainInfo(Domain::fromArray(['domain_id' => self::DOMAIN, 'domain' => 'example.test']));
         return [$request, $context];
@@ -261,7 +309,7 @@ final class SiteEditorControllerTest extends TestCase
         return $id === null ? [$request, $context] : [$request, $context, ['id' => $id]];
     }
 
-    private function controller(): SiteEditorController
+    private function controller(?AiAssetService $assets = null, ?callable $readBody = null): SiteEditorController
     {
         $pages = new class implements BlockPageQueryInterface {
             public function listByDomain(int $domainId): array
@@ -281,11 +329,12 @@ final class SiteEditorControllerTest extends TestCase
             $pages,
             $this->site->menus,
             new BlockColumnBuilder(SiteEditHarness::skins([]), SiteEditHarness::passThroughHtml(), $this->contracts),
-            $this->contracts
+            $this->contracts,
+            $assets
         );
         return new SiteEditorController($this->contracts, $this->site->engine, $snapshots, function (): int {
             $this->purges++;
             return 1;
-        });
+        }, $assets, $readBody);
     }
 }

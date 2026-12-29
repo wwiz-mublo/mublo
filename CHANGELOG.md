@@ -34,6 +34,8 @@
 - FAQ 플러그인: FAQ 분류·질문을 만들고 고치고 지우면 사이트 변경 기록(`faq_category:{id}`·`faq_item:{id}`)에 남습니다. 관리자 화면에서 바꾼 것도 같습니다
 - Core: 패키지·플러그인이 사이트 편집에 자기 도구와 데이터를 더하는 계약을 추가했습니다. `SiteEditorToolCatalogInterface`(도구 설명 — capabilities·AI 프롬프트에 실림), `SiteEditorSnapshotSectionInterface`(스냅샷 `extensions.{key}` 요약), `SiteEditorPreviewOverlayInterface`(미리보기 값)를 `ContractRegistry`에 등록합니다. 스냅샷에 `extensions`가 추가되었습니다(확장이 없으면 `{}`)
 - AI 편집 프롬프트·스냅샷: 고칠 수 있는 칸 타입의 스킨·아이템 후보가 함께 실려 AI에 보내는 내용이 늘었습니다. 화면 HTML이 많은 경우 이전보다 일찍 HTML 일부만 보냅니다. AI 편집 창에는 표시 설정을 묶음 이름(count·style·aos)으로, 목록 후보는 30개까지만 실어 길이를 줄입니다(외부 앱 스냅샷은 그대로)
+- Core: 사이트 편집에 로고·아이콘 이미지 도구 `site.images`를 추가했습니다. 블록 에디터 AI 편집과 외부 편집 앱에서 PC·모바일 로고, 파비콘, 앱 아이콘, 공유 이미지(og:image)를 AI 참고 자료의 이미지(`{"asset_id": N}`)로 바꾸고, 미리 보고 적용하고 되돌릴 수 있습니다. 서버가 용도에 맞게 다시 만들어(파비콘 64px·앱 아이콘 192px 정사각, 공유 이미지 1200×630 jpg, 로고 가로 1200px 이하) `/storage/D{사이트}/site/ai/`에 공개 사본을 두며, 사진 정보(EXIF)는 지워집니다. 잘랐거나 원본이 작으면 알림으로 알려 줍니다. 사본은 되돌린 뒤에도 지우지 않습니다. 스냅샷에 `site.images`(지금 이미지 주소)와 `assets`(이미지 자료 목록)가 추가되어 **자료 제목·크기도 편집 요청과 함께 AI에 전달됩니다**(이미지 내용은 보내지 않음). 공개 사본을 만드는 계약은 `Mublo\Contract\SiteEditor\SiteImagePublisherInterface`입니다
+- Core: 사이트 편집 API에 이미지 자료 주소 `GET /api/v1/site-editor/assets`(read)와 `POST /api/v1/site-editor/assets?name=파일이름`(plan, 본문 = 이미지 바이트 그대로)을 추가했습니다. 외부 편집 앱이 로고로 쓸 이미지를 올리고 `asset_id`를 받습니다. jpg·png·gif·webp 20MB 이하, 실제 형식이 확장자와 맞아야 하며 같은 파일은 한 번만 저장합니다. 새 주소가 추가되어 `storage/cache/routes` 를 비워야 합니다
 
 ### Changed
 - Core: AI 요청 한 번의 프롬프트 상한(system+user 합계)을 20,000자에서 25,000자로, 블록 에디터 AI 편집 프롬프트 예산을 19,000자에서 24,000자로 올렸습니다. 확장 도구와 요약이 실리면서 화면 HTML 이 지나치게 줄어드는 것을 막기 위해서이며, 큰 화면에서는 요청당 AI 사용량(입력 토큰)이 늘 수 있습니다
@@ -45,6 +47,7 @@
 - 블록 에디터 AI 편집·외부 편집 앱: HTML 블록에서 허용하지 않는 CSS나 태그를 버리고도 알리지 않아, 디자인이 빠진 이유를 알 수 없던 문제를 고쳤습니다. 이제 미리보기와 적용 결과의 알림에 무엇을 뺐는지 나옵니다
 - AI HTML 블록: CSS 규칙 앞에 주석이 있으면 그 규칙이 통째로 빠지던 문제를 고쳤습니다
 - Core: 블록 CSS에 쓴 사이트 다크모드 규칙(`html.dark .클래스`·`html[data-theme="dark"] .클래스`·`[data-theme="dark"] .클래스`)이 화면에서 전혀 적용되지 않던 문제를 고쳤습니다. 자바스크립트로 테마를 옮겨 적지 않아도 됩니다. **이런 규칙이 이미 들어 있는 블록은 업데이트 뒤 다크모드 모습이 달라질 수 있으니** 다크모드에서 한 번 확인하세요. 라이트모드 모습은 `light` 조건을 직접 쓴 경우가 아니면 바뀌지 않습니다
+- 프런트·관리자 화면: png 파비콘을 올려도 `<link rel="icon">`의 형식이 `image/x-icon`으로 나가던 것을 파일 확장자에 맞게 `image/png`로 내보냅니다
 
 ### Security
 - 의존성: PDF 보고서 생성(dompdf)이 쓰는 `masterminds/html5`를 2.13.0에서 2.15.1로 올렸습니다. 2.13.0 이하에 공개된 취약점(깊게 중첩된 HTML 처리 시 CPU 과다 사용, 파싱 결함으로 인한 정화 우회 가능성)을 막습니다. `composer.lock`이 바뀌었으니 운영 서버에서 `composer install --no-dev`를 실행하세요

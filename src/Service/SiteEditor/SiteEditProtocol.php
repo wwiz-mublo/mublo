@@ -77,6 +77,12 @@ final class SiteEditProtocol
             'input' => '{meta_title?, meta_description?, meta_keywords?, sns_channels?: [{type, url}]}',
             'summary' => '검색 결과·공유 미리보기에 쓰는 사이트 제목·설명·키워드와 SNS 채널 링크를 고친다. sns_channels 는 목록 전체를 바꾼다(type 은 tool_options). 분석·추적 코드와 스크립트는 다루지 않는다.',
         ],
+        'site.images' => [
+            'group' => 'site',
+            'target' => '{}',
+            'input' => '{logo_pc?, logo_mobile?, favicon?, app_icon?, og_image?: {asset_id} | null}',
+            'summary' => '로고·파비콘·앱 아이콘·공유 이미지를 이미지 자료(assets 의 asset_id)로 바꾼다. 용도에 맞게 잘라 공개 사본을 만든다(파비콘 64px·앱 아이콘 192px 정사각, 공유 이미지 1200×630). null 은 비운다.',
+        ],
         'theme.apply' => ['group' => 'site', 'target' => '{}', 'input' => '{frame?, index?, member?, auth?, mypage?, policy?, search?}', 'summary' => '프런트 스킨을 바꾼다. tool_options 의 스킨만.'],
         'board_group.add' => ['group' => 'board', 'target' => '{}', 'input' => '{group_slug, group_name}', 'summary' => '게시판 그룹을 만든다.'],
         'board.add' => ['group' => 'board', 'target' => '{group: 그룹ID}', 'input' => '{board_slug, board_name, 설정?}', 'summary' => '게시판을 만든다. 첫 안내 글은 넣지 않는다.'],
