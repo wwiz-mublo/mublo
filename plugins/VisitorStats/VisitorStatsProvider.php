@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace Mublo\Plugin\VisitorStats;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\VisitorStats\Policy\VisitorStatsPolicyFactProvider;
+use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Contract\DataResetResult;
 use Mublo\Core\Container\DependencyContainer;
 use Mublo\Core\Context\Context;
@@ -219,6 +222,13 @@ class VisitorStatsProvider implements ExtensionProviderInterface, DataResettable
         } catch (\Throwable $e) {
             // 위젯 등록 실패는 무시
         }
+
+        // 처리방침 표준 초안에 방문 기록(IP 등)과 보존 기간을 알린다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'visitor_stats',
+            fn() => new VisitorStatsPolicyFactProvider($container->get(GeoIpService::class)->isAvailable()),
+        );
     }
 
     public function getResetCategories(): array

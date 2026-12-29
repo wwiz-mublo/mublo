@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Mublo\Packages\Shop;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Packages\Shop\Policy\ShopPolicyFactProvider;
 use Mublo\Contract\Member\MemberLevelCatalogInterface;
 use Mublo\Contract\Member\MemberQueryInterface;
 use Mublo\Contract\Member\PolicyQueryInterface;
@@ -1223,6 +1225,13 @@ class ShopProvider implements ExtensionProviderInterface, InstallableExtensionIn
             ]
         );
 
+
+        // 약관·처리방침 표준 초안에 주문·배송 개인정보와 전자상거래법 보관 기간을 알린다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'shop',
+            fn() => new ShopPolicyFactProvider($container->get(Database::class)),
+        );
     }
 
     // =========================================================================

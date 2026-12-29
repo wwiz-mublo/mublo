@@ -2,6 +2,9 @@
 declare(strict_types=1);
 namespace Mublo\Plugin\MemberPoint;
 
+use Mublo\Contract\Policy\PolicyFactProviderInterface;
+use Mublo\Plugin\MemberPoint\Policy\MemberPointPolicyFactProvider;
+use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Contract\DataResetResult;
 use Mublo\Contract\DataResettableInterface;
 use Mublo\Core\Extension\ExtensionProviderInterface;
@@ -60,6 +63,13 @@ class MemberPointProvider implements ExtensionProviderInterface, DataResettableI
         $pointService = $container->get(MemberPointService::class);
         $members = $container->get(MemberQueryInterface::class);
         $eventDispatcher->addSubscriber(new MemberEventSubscriber($pointService, $members));
+
+        // 이용약관 표준 초안에 포인트 조항을 넣게 한다.
+        $container->get(ContractRegistry::class)->register(
+            PolicyFactProviderInterface::class,
+            'member_point',
+            fn() => new MemberPointPolicyFactProvider(),
+        );
     }
 
     public function getResetCategories(): array

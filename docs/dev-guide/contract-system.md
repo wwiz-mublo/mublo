@@ -468,6 +468,7 @@ $registry->register(PolicyFactProviderInterface::class, 'board',
 
 - **실제로 하는 처리만** 낸다. 기능이 꺼졌거나 설정이 비어 있으면(결제 키 없음 등) 내지 않는다. 초안은 운영자가 그대로 게시할 수 있는 문서다.
 - 값은 일반 텍스트다(HTML 아님, 300자 이하). 생성기가 이스케이프한다. 빈 값은 생성자에서 `InvalidArgumentException`.
+- 번들 구현: Board(`board`), Shop(`shop` — 주문·배송 항목, 전자상거래법 보존 기간, 송장을 낸 택배사), PayApp(`payapp`), SnsLogin(`sns_login`), SendonSms(`sendon_sms`)·SendonTalk(`sendon_talk`), VisitorStats(`visitor_stats`), Qna(`qna`), Survey(`survey`), MemberPoint(`member_point`). 위탁 업체를 하나라도 내면 초안은 "확장이 아는 업체만 적었다"는 안내를 붙인다(서버 호스팅·메일 발송 업체는 확장이 알 수 없다).
 - 버튼을 누를 때마다 불리므로 설정·존재 여부만 가볍게 본다. 예외를 던지면 그 확장만 빠지고 초안에 "직접 확인하세요" 안내가 붙는다.
 
 ### IdentityVerificationInterface
