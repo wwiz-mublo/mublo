@@ -12,8 +12,10 @@
 ```
 GET  capabilities ─┐
 GET  snapshot      ├─ 읽기 (site_editor.read)
-GET  content-items ┘   (상품처럼 스냅샷에 다 싣지 못하는 아이템 검색)
+GET  content-items │   (상품처럼 스냅샷에 다 싣지 못하는 아이템 검색)
+GET  assets       ─┘   (로고·아이콘으로 쓸 이미지 자료)
                    │
+POST assets ──→ asset_id   (이미지 올리기)        (site_editor.plan)
 POST plans/validate ──→ change_set_id            (site_editor.plan)
 POST change-sets/{id}/preview ──→ preview_url    (site_editor.plan)
      브라우저로 preview_url 열어 확인
@@ -32,6 +34,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | GET | `capabilities` | read | 프로토콜 버전·내 권한 범위·쓸 수 있는 도구와 선택지 |
 | GET | `snapshot` | read | 사이트 현재 상태 전체(변경안 작성 재료) |
 | GET | `content-items?type=product&q=검색어&limit=20` | read | 블록 칸 아이템 검색(`items.mode` 가 `lookup` 이거나 `items.more` 가 참인 타입). `limit` 1~50, 응답 `{content_type, query, items[{id, label}]}`. 아이템을 고르지 않는 타입은 422 `OPERATION_INVALID` |
+| GET | `assets?limit=50` | read | 이미지 자료 목록(최근 것부터, 1~200). 응답 `{assets[{asset_id, title, name, mime_type, width, height, size, created_at}]}` |
+| POST | `assets?name=logo.png` | plan | 본문 = 이미지 파일 바이트 그대로(multipart 아님). jpg·jpeg·png·gif·webp, 20MB 이하, 실제 형식이 확장자와 맞아야 한다. 응답 `{asset: {asset_id, …, duplicate}}` — 같은 파일은 다시 만들지 않고 있던 자료를 준다(`duplicate: true`). 맞지 않으면 422 `OPERATION_INVALID` |
 | GET | `change-sets?limit=20` | read | 최근 묶음 목록(1~100) |
 | GET | `change-sets/{id}` | read | 묶음 하나 — operation·결과 포함 |
 | POST | `plans/validate` | plan | 본문 = 변경안. 묶음을 만든다 |
@@ -95,6 +99,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `site.update` | `{}` | `{site_title?, site_subtitle?, primary_color?, layout_type?, layout_left_width?, layout_right_width?, sidebar_left_mobile?, sidebar_right_mobile?, layout_max_width?, content_max_width?, use_main_layout?, front_theme_default?}` |
 | `company.update` | `{}` | `{name?, owner?, tel?, fax?, email?, business_number?, tongsin_number?, zipcode?, address?, address_detail?, privacy_officer?, privacy_email?, cs_tel?, cs_time?}` — 태그 없는 글만, 빈 문자열은 지운다. 줄바꿈은 `cs_time` 만 |
 | `seo.update` | `{}` | `{meta_title?, meta_description?, meta_keywords?, sns_channels?}` — 검색 결과·공유 미리보기 정보. 태그·줄바꿈 없는 글(제목 100자, 설명·키워드 300자). `sns_channels` 는 `[{type, url}]` 목록 전체를 바꾸고(최대 20개, 빈 목록은 모두 지움), `type` 은 `tool_options`, `url` 은 http(s) 주소만. 분석·추적 코드, 스크립트, 소유 확인 코드, robots.txt 는 다루지 않는다 |
+| `site.images` | `{}` | `{logo_pc?, logo_mobile?, favicon?, app_icon?, og_image?}` — 값은 `{"asset_id": 자료ID}`(`assets` 의 이미지) 또는 `null`(비움). 아래 [사이트 이미지](#사이트-이미지) |
 | `theme.apply` | `{}` | `{frame?, index?, member?, auth?, mypage?, policy?, search?}` |
 | `board_group.add` | `{}` | `{group_slug, group_name}` |
 | `board.add` | `{group: 그룹ID}` | `{board_slug, board_name, 설정?}` |
@@ -147,11 +152,29 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 - `block.update` 는 `index` 로 고칠 칸을 고르고, 준 칸의 준 키만 바뀐다. 주지 않은 스킨·아이템·제목·설정은 그대로다.
   `content_type` 을 바꾸면 이전 타입의 스킨·아이템·설정은 버리고 제목 줄은 둔다.
 
+### 사이트 이미지
+
+`site.images` 는 비공개 자료함의 이미지(`assets`)를 용도에 맞게 바꿔 공개 사본을 만들고, 그 주소를 사이트 설정에 넣는다.
+AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게 하거나 자료 제목·크기로 고른다.
+
+| 키 | 용도 | 사본 |
+|---|---|---|
+| `logo_pc`, `logo_mobile` | 헤더 로고 | 가로 1200px 이하로 줄이고 투명도 유지. jpg 는 jpg, 그 밖은 png(webp 는 서버가 지원하면 webp). gif 는 움직임을 지키려고 그대로. 2MB 이하 |
+| `favicon` | 브라우저 탭 아이콘 | 가운데 정사각형 64×64 png, 512KB 이하 |
+| `app_icon` | 홈 화면 추가 아이콘 | 가운데 정사각형 192×192 png, 1MB 이하 |
+| `og_image` | 공유 미리보기 이미지 | 가운데를 1.91:1 로 잘라 1200×630 jpg(작으면 키우지 않는다), 5MB 이하 |
+
+- 비율이 달라 잘랐거나 원본이 작으면 `warnings` 에 적는다. 다시 인코딩하므로 사진 정보(EXIF 위치 등)는 지워진다.
+- 사본은 `/storage/D{사이트}/site/ai/` 아래에 내용 해시 이름으로 미리보기 때 만들어지고, 되돌리거나 다른 이미지로 바꿔도 지우지 않는다.
+- 결과 `results.{op_id}.images` 에 키별 새 주소(비운 키는 `null`)가 온다.
+- 없는 자료는 `TARGET_NOT_FOUND`(`resource_id: asset:{id}`), 이미지가 아니거나 너무 크면 `OPERATION_INVALID`.
+- 같은 묶음 안의 `seo.update` 와 함께 되돌린다(둘 다 `config:seo` 자원).
+
 ### 막혀 있는 것
 
 - include 칸이 든 행(`has_include: true`)은 외부 앱이 고치거나 복제·이동·숨김·삭제할 수 없다.
 - 시스템 메뉴(`system: true`)는 트리에서 뺄 수 없고, 확장이 관리하는 메뉴(`locked: true`)와 함께 이름·표시 여부만 바꾼다.
-- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 로고 업로드, 게시판·블록 페이지·FAQ·팝업·배너 삭제, 새 배너, 배너 이미지 변경, 페이지 주소 변경은 도구에 없다. FAQ·팝업·배너는 `is_active: false`(팝업·배너는 `end_date` 도) 로 끈다.
+- `super_` 로 시작하는 스킨, 관리자 스킨, 헤더·푸터 프레임 내용, 게시판·블록 페이지·FAQ·팝업·배너 삭제, 새 배너, 배너 이미지 변경, 페이지 주소 변경은 도구에 없다. FAQ·팝업·배너는 `is_active: false`(팝업·배너는 `end_date` 도) 로 끈다.
 - 분석·추적 코드(GA·GTM 등), 사이트 소유 확인 코드, 사용자 스크립트, robots.txt 는 관리자 화면에서만 고친다.
 
 ## 스냅샷
@@ -162,6 +185,8 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 |---|---|
 | `protocol_version`, `site_revision` | 변경안의 `observed_site_revision` 에 그대로 적는다 |
 | `site.config`, `site.company`, `site.seo`, `site.theme` | `site.update`·`company.update`·`seo.update`·`theme.apply` 가 고치는 값만 |
+| `site.images` | `{logo_pc, logo_mobile, favicon, app_icon, og_image}` — 지금 쓰는 이미지 주소, 없으면 `null` |
+| `assets` | 이미지 자료 최근 50개(`GET assets` 와 같은 모양). `site.images` 의 `asset_id` 는 여기서 고른다 |
 | `blocks.positions` | 쓸 수 있는 위치 이름 |
 | `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
 | `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`, `is_active`, `settings` — page.update 로 고칠 수 있는 값)와 그 행 |
@@ -190,6 +215,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 - 미리보기에서 새로 생길 행·게시판·FAQ·팝업의 ID 는 0 이하 임시값이다. 적용 결과의 ID 를 쓴다.
 - FAQ 를 고친 묶음은 `/faq` 와 FAQ 블록에서 볼 수 있다.
 - 배너를 고친 묶음은 그 배너를 쓰는 배너 블록에서 보인다.
+- 로고·파비콘·공유 이미지를 바꾼 묶음은 모든 화면에서 보인다(파비콘은 브라우저가 캐시해 늦게 바뀔 수 있다).
 - 팝업을 고친 묶음은 메인 화면(`/`)에서 보인다. 브라우저에서 그 팝업을 “안 보기”로 닫았다면 미리보기에서도 안 보일 수 있다.
 - 미리보기는 다시 부를 수 있다(새 토큰, 그 시점 기준으로 다시 계산).
 

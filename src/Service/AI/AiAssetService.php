@@ -4,6 +4,7 @@ namespace Mublo\Service\AI;
 
 use Mublo\Core\AiConfig;
 use Mublo\Infrastructure\Storage\SecureFileService;
+use Mublo\Infrastructure\Storage\UploadPolicy;
 use Mublo\Infrastructure\Storage\UploadedFile;
 use Mublo\Repository\AI\AiAssetRepository;
 
@@ -72,6 +73,95 @@ class AiAssetService
             throw $e;
         }
         return $this->publicAsset($this->assets->find($domainId, $assetId) ?? []) + ['duplicate' => false];
+    }
+
+    /**
+     * 이미지 자산 목록 — 사이트 편집 스냅샷·외부 앱용(문서 자산·저장 경로는 싣지 않는다). 최근 것부터.
+     *
+     * @return list<array{asset_id:int,title:string,name:string,mime_type:string,width:?int,height:?int,size:int,created_at:?string}>
+     */
+    public function listImages(int $domainId, int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+        $images = [];
+        foreach ($this->assets->listByDomain($domainId, 200) as $asset) {
+            if (($asset['kind'] ?? '') !== 'image') {
+                continue;
+            }
+            $images[] = $this->imageEntry($asset);
+            if (count($images) >= $limit) {
+                break;
+            }
+        }
+        return $images;
+    }
+
+    /**
+     * 이미지 바이트를 자산으로 들인다 — HTTP 파일 업로드가 아닌 경로(외부 편집 앱의 원시 본문 업로드)용.
+     *
+     * 관리자 업로드(upload)와 같은 규칙: 이미지 확장자 허용 목록, 실제 형식(finfo)과 확장자 일치, 이미지로 읽히는지,
+     * 크기 상한. 같은 내용이 이미 있으면 그 자산을 돌려준다(duplicate: true).
+     *
+     * @throws \InvalidArgumentException 형식·크기가 맞지 않을 때
+     */
+    public function importImage(string $bytes, string $name, int $domainId, ?int $memberId = null): array
+    {
+        $config = AiConfig::assets();
+        $name = trim(basename(str_replace('\\', '/', $name)));
+        $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if ($name === '' || mb_strlen($name) > 200 || !in_array($extension, $config['image_extensions'], true)) {
+            throw new \InvalidArgumentException('이미지 파일 이름(' . implode('·', $config['image_extensions']) . ', 200자 이하)이 필요합니다.');
+        }
+        if ($bytes === '' || strlen($bytes) > $config['max_image_bytes']) {
+            throw new \InvalidArgumentException('이미지는 1바이트 이상 ' . intdiv($config['max_image_bytes'], 1048576) . 'MB 이하여야 합니다.');
+        }
+        $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+        $info = @getimagesizefromstring($bytes);
+        if (!UploadPolicy::matches($extension, $mime) || $info === false || ($info[0] ?? 0) < 1 || ($info[1] ?? 0) < 1) {
+            throw new \InvalidArgumentException('실제 형식이 확장자와 맞지 않거나 올바르지 않은 이미지입니다: ' . $extension);
+        }
+
+        $sha = hash('sha256', $bytes);
+        $existing = $this->assets->findByHash($domainId, $sha);
+        if ($existing) return $this->imageEntry($existing) + ['duplicate' => true];
+
+        $relative = "D{$domainId}/ai-assets/" . bin2hex(random_bytes(8)) . '/' . bin2hex(random_bytes(16)) . '.' . $extension;
+        $fullPath = $this->files->fullPathOf($relative);
+        $dir = dirname($fullPath);
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) throw new \RuntimeException('이미지 저장 폴더를 만들 수 없습니다.');
+        if (file_put_contents($fullPath, $bytes) === false) throw new \RuntimeException('이미지를 저장하지 못했습니다.');
+        try {
+            $assetId = $this->assets->create([
+                'domain_id' => $domainId, 'kind' => 'image',
+                'title' => pathinfo($name, PATHINFO_FILENAME), 'original_name' => $name,
+                'extension' => $extension, 'mime_type' => $mime, 'file_size' => strlen($bytes),
+                'storage_path' => $relative, 'sha256' => $sha, 'extracted_text' => '',
+                'metadata_json' => json_encode(['width' => $info[0], 'height' => $info[1]], JSON_UNESCAPED_UNICODE),
+                'created_by' => $memberId,
+            ]);
+        } catch (\Throwable $e) { @unlink($fullPath); throw $e; }
+        return $this->imageEntry($this->assets->find($domainId, $assetId) ?? []) + ['duplicate' => false];
+    }
+
+    /**
+     * 사이트 편집 API 가 보여 주는 이미지 자료 한 건 — 관리자 화면용 주소(preview_url)는 넣지 않는다.
+     *
+     * @param array<string, mixed> $asset
+     * @return array{asset_id:int,title:string,name:string,mime_type:string,width:?int,height:?int,size:int,created_at:?string}
+     */
+    private function imageEntry(array $asset): array
+    {
+        $meta = json_decode((string) ($asset['metadata_json'] ?? ''), true);
+        return [
+            'asset_id' => (int) ($asset['asset_id'] ?? 0),
+            'title' => (string) ($asset['title'] ?? ''),
+            'name' => (string) ($asset['original_name'] ?? ''),
+            'mime_type' => (string) ($asset['mime_type'] ?? ''),
+            'width' => isset($meta['width']) ? (int) $meta['width'] : null,
+            'height' => isset($meta['height']) ? (int) $meta['height'] : null,
+            'size' => (int) ($asset['file_size'] ?? 0),
+            'created_at' => isset($asset['created_at']) ? (string) $asset['created_at'] : null,
+        ];
     }
 
     public function resolveForPrompt(int $domainId, array $assetIds): array

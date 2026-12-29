@@ -90,7 +90,7 @@ if (!in_array($defaultTheme, ['auto', 'light', 'dark'], true)) {
 <link rel="canonical" href="<?= htmlspecialchars($canonicalUrl) ?>">
 <?php endif; ?>
 <?php if ($favicon): ?>
-<link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($favicon) ?>">
+<link rel="icon" type="<?= strtolower(pathinfo((string) parse_url($favicon, PHP_URL_PATH), PATHINFO_EXTENSION)) === 'png' ? 'image/png' : 'image/x-icon' ?>" href="<?= htmlspecialchars($favicon) ?>">
 <?php else: ?>
 <link rel="icon" type="image/x-icon" href="<?= asset('/favicon.ico') ?>">
 <?php endif; ?>

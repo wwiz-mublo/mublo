@@ -199,6 +199,23 @@ final class SiteEditPlannerTest extends TestCase
         self::assertSame(['popups' => [['popup_id' => 1]]], $data['extensions']['popup'], '작은 요약은 그대로');
     }
 
+    public function testImageAssetsAreListedByIdAndSizeOnly(): void
+    {
+        $assets = array_map(static fn (int $i): array => [
+            'asset_id' => $i, 'title' => "사진{$i}", 'name' => "p{$i}.png", 'mime_type' => 'image/png',
+            'width' => 100, 'height' => 50, 'size' => 1234, 'created_at' => '2026-12-29 10:00:00',
+        ], range(1, 30));
+        $snapshot = ['tools' => [], 'site' => ['images' => ['logo_pc' => '/storage/D7/site/logo.png', 'favicon' => null]], 'assets' => $assets];
+
+        $prompt = (new SiteEditPromptBuilder())->build($snapshot, '로고 바꿔줘', 'screen:main');
+        $data = json_decode(substr($prompt['user'], (int) strpos($prompt['user'], '{')), true);
+
+        self::assertCount(20, $data['assets'], '최근 20개까지');
+        self::assertSame(['asset_id' => 1, 'title' => '사진1', 'width' => 100, 'height' => 50], $data['assets'][0]);
+        self::assertSame('/storage/D7/site/logo.png', $data['site']['images']['logo_pc']);
+        self::assertStringContainsString('assets 에 있는 asset_id 로만', $prompt['system']);
+    }
+
     public function testOnlyTheViewedPageCarriesItsSettings(): void
     {
         $page = static fn (int $id, string $code): array => [

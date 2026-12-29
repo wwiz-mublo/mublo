@@ -11,6 +11,7 @@ use Mublo\Core\Context\Context;
 use Mublo\Core\Http\Request;
 use Mublo\Core\Registry\ContractRegistry;
 use Mublo\Core\Response\JsonResponse;
+use Mublo\Service\AI\AiAssetService;
 use Mublo\Service\SiteEditor\Preview\SitePreviewSubscriber;
 use Mublo\Service\SiteEditor\SiteEditActor;
 use Mublo\Service\SiteEditor\SiteEditEngine;
@@ -34,15 +35,23 @@ final class SiteEditorController
     /** @var \Closure(): int */
     private \Closure $roll;
 
+    /** @var \Closure(int): string 요청 본문 원본을 최대 N 바이트까지 읽는다(테스트 주입용). */
+    private \Closure $readBody;
+
     public function __construct(
         private readonly ContractRegistry $contracts,
         private readonly SiteEditEngine $engine,
         private readonly SiteSnapshotBuilder $snapshots,
-        ?callable $roll = null
+        ?callable $roll = null,
+        private readonly ?AiAssetService $assets = null,
+        ?callable $readBody = null
     ) {
         $this->roll = $roll !== null
             ? \Closure::fromCallable($roll)
             : static fn (): int => random_int(1, self::PURGE_ONE_IN);
+        $this->readBody = $readBody !== null
+            ? \Closure::fromCallable($readBody)
+            : static fn (int $max): string => (string) file_get_contents('php://input', false, null, 0, $max);
     }
 
     /** GET /api/v1/site-editor/capabilities */
@@ -81,6 +90,36 @@ final class SiteEditorController
             mb_substr(trim((string) $request->query('q', '')), 0, 100),
             (int) $request->query('limit', 20)
         ));
+    }
+
+    /** GET /api/v1/site-editor/assets — site.images 에 쓸 수 있는 이미지 자료 목록 */
+    public function assets(Request $request, Context $context): JsonResponse
+    {
+        return $this->run($request, $context, SiteEditProtocol::SCOPE_READ, fn (int $domainId): array => [
+            'assets' => $this->assets?->listImages($domainId, (int) $request->query('limit', 50)) ?? [],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/site-editor/assets?name=logo.png  (본문 = 이미지 바이트 그대로, multipart 아님)
+     *
+     * 서명이 본문 원본의 해시를 덮으므로 multipart 대신 원본 바이트를 받는다. 같은 파일은 다시 만들지 않고
+     * 기존 자료를 돌려준다(duplicate: true).
+     */
+    public function uploadAsset(Request $request, Context $context): JsonResponse
+    {
+        return $this->run($request, $context, SiteEditProtocol::SCOPE_PLAN, function (int $domainId) use ($request): array {
+            if ($this->assets === null) {
+                throw new SiteEditorOperationRejectedException('OPERATION_FAILED', '이 사이트는 이미지 자료를 받을 수 없습니다.');
+            }
+            $max = (int) (\Mublo\Core\AiConfig::assets()['max_image_bytes'] ?? 0);
+            $bytes = ($this->readBody)($max + 1);
+            try {
+                return ['asset' => $this->assets->importImage($bytes, (string) $request->query('name', ''), $domainId)];
+            } catch (\InvalidArgumentException $e) {
+                throw new SiteEditorOperationRejectedException('OPERATION_INVALID', $e->getMessage());
+            }
+        });
     }
 
     /** GET /api/v1/site-editor/change-sets?limit=20 */

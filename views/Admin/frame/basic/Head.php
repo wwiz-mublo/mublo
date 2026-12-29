@@ -26,7 +26,7 @@ $skin = $adminFrameSkin ?? 'basic';
 <title><?= htmlspecialchars($title ?? $pageTitle ?? $siteTitle ?? 'Mublo', ENT_QUOTES, 'UTF-8'); ?></title>
 <?php $faviconUrl = trim($favicon ?? ''); ?>
 <?php if ($faviconUrl): ?>
-<link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($faviconUrl) ?>">
+<link rel="icon" type="<?= strtolower(pathinfo((string) parse_url($faviconUrl, PHP_URL_PATH), PATHINFO_EXTENSION)) === 'png' ? 'image/png' : 'image/x-icon' ?>" href="<?= htmlspecialchars($faviconUrl) ?>">
 <?php else: ?>
 <link rel="icon" type="image/x-icon" href="<?= asset('/favicon.ico') ?>">
 <?php endif; ?>

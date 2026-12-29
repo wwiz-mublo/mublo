@@ -16,6 +16,7 @@ use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Page\PageOperationHandler;
 use Mublo\Service\SiteEditor\Page\PageResourceRestoreHandler;
+use Mublo\Contract\SiteEditor\SiteImagePublisherInterface;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigResourceRestoreHandler;
 use Mublo\Service\SiteEditor\SiteEditActor;
@@ -36,7 +37,12 @@ final class SiteEditHarness
     public readonly SqliteMutationRecorder $recorder;
     public readonly SiteEditEngine $engine;
 
-    public function __construct(?ContractRegistry $registry = null, ?Database $db = null, ?BlockSkinService $skins = null)
+    public function __construct(
+        ?ContractRegistry $registry = null,
+        ?Database $db = null,
+        ?BlockSkinService $skins = null,
+        ?SiteImagePublisherInterface $images = null
+    )
     {
         $this->db = $db ?? SiteEditSqlite::create();
         $this->blocks = new SqliteBlockStore($this->db);
@@ -50,7 +56,7 @@ final class SiteEditHarness
             new BlockResourceRestoreHandler($this->blocks, $this->blocks),
             $menuHandler,
             new MenuResourceRestoreHandler($this->menus, $this->menus, $this->menus),
-            new SiteConfigOperationHandler($this->settings),
+            new SiteConfigOperationHandler($this->settings, $images),
             new SiteConfigResourceRestoreHandler($this->settings),
             new PageOperationHandler($this->pages, $menuHandler),
             new PageResourceRestoreHandler($this->pages),

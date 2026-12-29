@@ -30,7 +30,7 @@ final class SiteConfigResourceRestoreHandler implements SiteEditorResourceRestor
         $fields = match ($snapshot['bucket'] ?? null) {
             'site' => SiteConfigOperationHandler::SITE_FIELDS,
             'company' => SiteConfigOperationHandler::COMPANY_FIELDS,
-            'seo' => SiteConfigOperationHandler::SEO_FIELDS,
+            'seo' => SiteConfigOperationHandler::SEO_BUCKET_FIELDS,
             'theme' => SiteConfigOperationHandler::THEME_FIELDS,
             default => null,
         };

@@ -410,6 +410,11 @@ class ServiceProvider
             \Mublo\Contract\Site\SiteProvisioningInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Site\SiteProvisioningGateway::class)
         );
+        // 사이트 편집 — AI 자산 이미지를 로고·파비콘·공유 이미지용 공개 사본으로 내보낸다.
+        $container->singleton(
+            \Mublo\Contract\SiteEditor\SiteImagePublisherInterface::class,
+            fn (DependencyContainer $c) => $c->get(\Mublo\Service\SiteEditor\Image\SiteImagePublisher::class)
+        );
         $container->singleton(
             \Mublo\Contract\Site\SiteMutationRecorderInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Site\SiteMutationRecorder::class)
