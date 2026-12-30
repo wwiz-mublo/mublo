@@ -8,7 +8,8 @@
 
 ### Added
 - Core: 사이트 편집 API의 `GET capabilities` 응답에 사이트의 MUBLO 버전(`mublo_version`)을 더했습니다. 편집 앱이 연결한 사이트의 버전을 보여 줄 수 있습니다. 프로토콜 버전은 그대로입니다
-- AI HTML 블록(블록 에디터 AI·AI 편집·외부 편집 앱): 글자나 버튼에 `https://` 외부 링크를 걸 수 있습니다. `http://`·`javascript:` 등 다른 주소와 새 창 열기는 지금처럼 빠지고, 헤더·푸터는 사이트 안 주소만 됩니다. 스냅샷의 `html` `rules`에 쓸 수 있는 링크(`links`)를 더했습니다
+- AI HTML 블록(블록 에디터 AI·AI 편집·외부 편집 앱): 글자나 버튼에 `https://` 외부 링크를 걸 수 있습니다. `http://`·`javascript:` 등 다른 주소는 지금처럼 빠지고, 헤더·푸터는 사이트 안 주소만 됩니다. 스냅샷의 `html` `rules`에 쓸 수 있는 링크(`links`)를 더했습니다
+- AI HTML 블록(블록 에디터 AI·AI 편집·외부 편집 앱): 링크를 새 창으로 열리게 할 수 있습니다(`target="_blank"`). `rel="noopener noreferrer"`는 자동으로 붙습니다. 스냅샷의 `html` `rules`에 `link_targets`를 더했습니다
 - 블록 에디터 AI 편집·외부 편집 앱: **푸터 메뉴와 유틸리티 메뉴**의 항목을 넣고 빼고 순서를 바꿀 수 있습니다. "푸터 메뉴에서 홈 빼줘"처럼 요청하면 미리 보고 적용하고 되돌릴 수 있습니다. 메인 메뉴는 바뀌지 않습니다. 도구 `menu_list.update`와 스냅샷 `menu_lists`를 더했고 프로토콜 버전은 그대로입니다
 
 ### Fixed
