@@ -59,6 +59,12 @@ final class SiteEditProtocol
         'menu.update' => ['group' => 'menu', 'target' => '{menu: 배치ID}', 'input' => 'menu.add 필드(place 제외)', 'summary' => '메뉴를 고친다. 시스템·확장 메뉴는 이름·표시 여부만.'],
         'menu.move' => ['group' => 'menu', 'target' => '{menu: 배치ID}', 'input' => '{parent?, place?}', 'summary' => '메뉴를 다른 부모·자리로 옮긴다.'],
         'menu.remove' => ['group' => 'menu', 'target' => '{menu: 배치ID}', 'input' => '{}', 'summary' => '트리에서 뺀다(메뉴 항목은 남는다). 시스템 메뉴는 뺄 수 없다.'],
+        'menu_list.update' => [
+            'group' => 'menu',
+            'target' => '{list: "footer"|"utility"}',
+            'input' => '{items: [메뉴 항목 ID | {label, url, target?, visibility?}]}',
+            'summary' => '푸터 메뉴·유틸리티 메뉴(헤더 위쪽 로그인 등)에 나올 항목과 순서를 바꾼다. items 는 스냅샷 menu_lists 의 지금 목록에서 고친 전체이고, 빠뜨린 항목은 목록에서 빠진다. 스냅샷에 menu_lists 가 없으면 쓰지 않는다. 메인 메뉴는 menu.* 로 고친다.',
+        ],
         'site.update' => [
             'group' => 'site',
             'target' => '{}',

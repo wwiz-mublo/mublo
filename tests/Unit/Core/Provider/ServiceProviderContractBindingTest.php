@@ -61,6 +61,7 @@ class ServiceProviderContractBindingTest extends TestCase
             SiteMutationRecorderInterface::class,
             ThemeReadOverlayInterface::class,
             MenuManagementInterface::class,
+            \Mublo\Contract\Menu\MenuItemQueryInterface::class,
             MenuTreeManagementInterface::class,
             MenuReadOverlayInterface::class,
             MemberAccountGatewayInterface::class,

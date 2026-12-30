@@ -39,6 +39,8 @@ final class MenuOperationHandler implements SiteEditorOperationHandlerInterface
 
     /** 변경안이 바꿀 수 있는 메뉴 항목 필드. */
     public const FIELDS = ['label', 'url', 'target', 'visibility', 'min_level', 'show_on_pc', 'show_on_mobile', 'is_active', 'icon'];
+    /** 되돌리기에 함께 남기는 푸터·유틸리티 표시 값 — 같은 묶음의 menu_list.update 가 같은 항목을 바꿀 수 있다. */
+    private const LIST_FIELDS = ['show_in_footer', 'footer_order', 'show_in_utility', 'utility_order'];
     /** 시스템·확장 관리 메뉴에서 바꿀 수 있는 필드. */
     private const LOCKED_FIELDS = ['label', 'show_on_pc', 'show_on_mobile', 'is_active'];
 
@@ -200,7 +202,7 @@ final class MenuOperationHandler implements SiteEditorOperationHandlerInterface
         return $this->result(
             ['item_id' => $itemId, 'menu_code' => $menuCode, 'placement_id' => $placementId],
             [
-                $this->itemChange($menuCode, $itemId, null),
+                self::itemChange($menuCode, $itemId, null),
                 $this->childrenChange($before, $parentCode),
             ],
             $domainId
@@ -217,7 +219,7 @@ final class MenuOperationHandler implements SiteEditorOperationHandlerInterface
         $this->ensure($this->menus->updateMenu($domainId, $menu->itemId, $input, $mutation));
         return $this->result(
             ['item_id' => $menu->itemId, 'menu_code' => $menu->menuCode, 'placement_id' => $menu->placementId],
-            [$this->itemChange($menu->menuCode, $menu->itemId, array_intersect_key($menu->itemValues + ['label' => $menu->label, 'url' => $menu->url], array_flip(self::FIELDS)))],
+            [self::itemChange($menu->menuCode, $menu->itemId, self::restorable($menu->label, $menu->url, $menu->itemValues))],
             $domainId
         );
     }
@@ -292,7 +294,7 @@ final class MenuOperationHandler implements SiteEditorOperationHandlerInterface
      * @param list<string> $allowed
      * @throws \Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException
      */
-    private function assertValues(array $values, array $allowed): void
+    public function assertValues(array $values, array $allowed): void
     {
         $unknown = array_diff(array_keys($values), $allowed);
         if ($unknown !== []) {
@@ -343,10 +345,21 @@ final class MenuOperationHandler implements SiteEditorOperationHandlerInterface
     }
 
     /**
+     * 메뉴 항목을 되돌릴 때 다시 쓸 값.
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    public static function restorable(string $label, ?string $url, array $values): array
+    {
+        return array_intersect_key($values + ['label' => $label, 'url' => $url], array_flip([...self::FIELDS, ...self::LIST_FIELDS]));
+    }
+
+    /**
      * @param array<string, mixed>|null $before 없던 메뉴면 null
      * @return array<string, mixed>
      */
-    private function itemChange(string $menuCode, int $itemId, ?array $before): array
+    public static function itemChange(string $menuCode, int $itemId, ?array $before): array
     {
         return [
             'resource_id' => MenuTreeSnapshot::itemResourceId($menuCode),
