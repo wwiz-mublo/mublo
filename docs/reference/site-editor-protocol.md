@@ -31,7 +31,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 
 | 메서드 | 경로 | 범위 | 하는 일 |
 |---|---|---|---|
-| GET | `capabilities` | read | 프로토콜 버전·내 권한 범위·쓸 수 있는 도구와 선택지 |
+| GET | `capabilities` | read | 프로토콜 버전·MUBLO 버전(`mublo_version`, 1.13.0 에는 없다)·내 권한 범위·쓸 수 있는 도구와 선택지 |
 | GET | `snapshot` | read | 사이트 현재 상태 전체(변경안 작성 재료) |
 | GET | `content-items?type=product&q=검색어&limit=20` | read | 블록 칸 아이템 검색(`items.mode` 가 `lookup` 이거나 `items.more` 가 참인 타입). `limit` 1~50, 응답 `{content_type, query, items[{id, label}]}`. 아이템을 고르지 않는 타입은 422 `OPERATION_INVALID` |
 | GET | `assets?limit=50` | read | 이미지 자료 목록(최근 것부터, 1~200). 응답 `{assets[{asset_id, title, name, mime_type, width, height, size, created_at}]}` |

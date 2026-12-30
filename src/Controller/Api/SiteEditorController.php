@@ -7,6 +7,7 @@ use Mublo\Contract\SiteEditor\SiteEditorAuthenticationException;
 use Mublo\Contract\SiteEditor\SiteEditorClientAuthenticatorInterface;
 use Mublo\Contract\SiteEditor\SiteEditorClientIdentity;
 use Mublo\Contract\SiteEditor\SiteEditorOperationRejectedException;
+use Mublo\Core\App\Application;
 use Mublo\Core\Context\Context;
 use Mublo\Core\Http\Request;
 use Mublo\Core\Registry\ContractRegistry;
@@ -62,6 +63,7 @@ final class SiteEditorController
             $catalog = $this->engine->toolCatalog();
             return [
                 'protocol_version' => SiteEditProtocol::VERSION,
+                'mublo_version' => Application::VERSION,
                 'client_id' => $identity->clientId,
                 'scopes' => $identity->scopes,
                 'max_operations' => SiteEditProtocol::MAX_OPERATIONS,
