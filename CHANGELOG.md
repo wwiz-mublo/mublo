@@ -6,11 +6,14 @@
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-30
+
 ### Added
 - Core: 사이트 편집 API의 `GET capabilities` 응답에 사이트의 MUBLO 버전(`mublo_version`)을 더했습니다. 편집 앱이 연결한 사이트의 버전을 보여 줄 수 있습니다. 프로토콜 버전은 그대로입니다
 - AI HTML 블록(블록 에디터 AI·AI 편집·외부 편집 앱): 글자나 버튼에 `https://` 외부 링크를 걸 수 있습니다. `http://`·`javascript:` 등 다른 주소는 지금처럼 빠지고, 헤더·푸터는 사이트 안 주소만 됩니다. 스냅샷의 `html` `rules`에 쓸 수 있는 링크(`links`)를 더했습니다
 - AI HTML 블록(블록 에디터 AI·AI 편집·외부 편집 앱): 링크를 새 창으로 열리게 할 수 있습니다(`target="_blank"`). `rel="noopener noreferrer"`는 자동으로 붙습니다. 스냅샷의 `html` `rules`에 `link_targets`를 더했습니다
 - 블록 에디터 AI 편집·외부 편집 앱: **푸터 메뉴와 유틸리티 메뉴**의 항목을 넣고 빼고 순서를 바꿀 수 있습니다. "푸터 메뉴에서 홈 빼줘"처럼 요청하면 미리 보고 적용하고 되돌릴 수 있습니다. 메인 메뉴는 바뀌지 않습니다. 도구 `menu_list.update`와 스냅샷 `menu_lists`를 더했고 프로토콜 버전은 그대로입니다
+- Core: 메인 메뉴 트리에 놓지 않은 것까지 메뉴 항목 전부를 읽는 계약 `Mublo\Contract\Menu\MenuItemQueryInterface`(`MenuItemDescriptor` 반환)를 추가했습니다. 미리보기 계약 `MenuReadOverlayInterface`에는 푸터·유틸리티 목록을 다루는 `replaceList()`·`listItems()`가 더해져, **이 인터페이스를 직접 구현한 확장은 두 메서드를 추가해야 합니다**(번들 확장에는 구현한 곳이 없습니다)
 
 ### Fixed
 - Core: 사이트 편집 미리보기 — 직접 입력한 스크립트, include, 없어진 스킨이나 꺼진 확장의 블록이 같은 자리에 하나라도 있으면 미리보기가 통째로 빠지고 운영 화면이 나오던 문제를 고쳤습니다. 이제 원래 있던 블록은 그대로 두고 바뀐 블록을 함께 보여 줍니다. 블록 에디터 AI 편집과 외부 편집 앱에 모두 해당합니다
@@ -543,7 +546,8 @@
 - Plugin: SendonSms — 센드온 SMS/LMS/MMS 발송 (도메인별 API 연동)
 - Plugin: SendonTalk — 센드온 API 기반 카카오 알림톡 발송
 
-[Unreleased]: https://github.com/wwiz-mublo/mublo/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/wwiz-mublo/mublo/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/wwiz-mublo/mublo/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/wwiz-mublo/mublo/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/wwiz-mublo/mublo/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/wwiz-mublo/mublo/compare/v1.11.0...v1.12.0
