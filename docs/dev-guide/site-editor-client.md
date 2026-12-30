@@ -82,7 +82,7 @@ $container->get(ContractRegistry::class)->bind(
 
 ## 2. 앱의 흐름
 
-1. **연결 확인** — `GET capabilities`. `protocol_version` 이 앱이 아는 버전인지, 받은 `scopes` 가 기대한 것인지 본다.
+1. **연결 확인** — `GET capabilities`. `protocol_version` 이 앱이 아는 버전인지, 받은 `scopes` 가 기대한 것인지 본다. `mublo_version` 은 사용자에게 보여 줄 때만 쓰고(1.13.0 사이트에는 없다), 할 수 있는 일은 버전이 아니라 `tools` 로 판단한다.
 2. **상태 읽기** — `GET snapshot`. 요청마다 새로 읽는다(다른 사람이 관리자 화면에서 고쳤을 수 있다).
    상품처럼 스냅샷에 후보 일부만 실리는 칸 아이템은 `GET content-items?type=product&q=…` 로 찾는다. AI 에 검색 도구로 쥐여 주면 된다.
    로고·파비콘으로 쓸 이미지는 `POST assets?name=logo.png` 에 파일 바이트를 그대로 본문으로 올려(multipart 아님, 서명은 이 본문의 해시) `asset_id` 를 받고, `site.images` 에 `{"asset_id": N}` 으로 쓴다. AI 는 이미지를 보지 못하니 운영자가 고르게 하는 편이 낫다.

@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### Added
+- Core: 사이트 편집 API의 `GET capabilities` 응답에 사이트의 MUBLO 버전(`mublo_version`)을 더했습니다. 편집 앱이 연결한 사이트의 버전을 보여 줄 수 있습니다. 프로토콜 버전은 그대로입니다
+
 ## [1.13.0] - 2026-12-29
 
 ### Added

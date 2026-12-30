@@ -90,6 +90,7 @@ final class SiteEditorControllerTest extends TestCase
         self::assertSame('no-store', $capabilities->getHeaders()['Cache-Control']);
         $caps = self::data($capabilities);
         self::assertSame(SiteEditProtocol::VERSION, $caps['protocol_version']);
+        self::assertSame(\Mublo\Core\App\Application::VERSION, $caps['mublo_version']);
         self::assertSame([SiteEditProtocol::SCOPE_READ], $caps['scopes']);
         $tools = array_column($caps['tools'], null, 'tool');
         self::assertArrayHasKey('block.add', $tools);
