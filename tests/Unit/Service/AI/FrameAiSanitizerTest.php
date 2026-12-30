@@ -47,6 +47,11 @@ class FrameAiSanitizerTest extends TestCase
         $this->assertStringContainsString('rel="noopener noreferrer"', $out, 'rel은 세트로 강제된다');
     }
 
+    public function testExternalLinksAreStillRemoved(): void
+    {
+        $this->assertStringNotContainsString('href', $this->sanitizer->sanitize('<a href="https://example.com">외부</a>'));
+    }
+
     public function testAllowedIdWhitelistOnly(): void
     {
         $out = $this->sanitizer->sanitize(

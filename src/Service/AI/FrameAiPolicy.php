@@ -49,6 +49,7 @@ final class FrameAiPolicy
             // 프레임 모드는 DOM 허용목록 단독 + 인라인 스타일 제거로 정화한다
             useBasicPass: false,
             stripInlineStyles: true,
+            allowExternalLinks: false,
         );
     }
 }

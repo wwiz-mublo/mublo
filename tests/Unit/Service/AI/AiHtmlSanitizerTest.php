@@ -17,7 +17,7 @@ class AiHtmlSanitizerTest extends TestCase
     {
         $html = (new AiHtmlSanitizer())->sanitize(
             '<div id="global" data-x="1" onclick="evil()"><img src="https://evil.test/x">'
-            . '<a href="https://evil.test" target="_blank">외부</a><script>alert(1)</script></div>'
+            . '<a href="javascript:evil()" target="_blank">외부</a><script>alert(1)</script></div>'
         );
         $this->assertStringNotContainsString('<img', $html);
         $this->assertStringNotContainsString('<script', $html);
@@ -26,6 +26,37 @@ class AiHtmlSanitizerTest extends TestCase
         $this->assertStringNotContainsString('data-x', $html);
         $this->assertStringNotContainsString('href=', $html);
         $this->assertStringContainsString('외부', $html);
+    }
+
+    public function testKeepsHttpsLinksWithoutTarget(): void
+    {
+        foreach (['https://example.com', 'https://github.com/a/b?x=1&y=2#top', 'https://example.com:8443/a'] as $url) {
+            $html = (new AiHtmlSanitizer())->sanitize('<a href="' . htmlspecialchars($url) . '" target="_blank">외부</a>');
+            $this->assertSame('<a href="' . htmlspecialchars($url) . '">외부</a>', $html);
+        }
+    }
+
+    public function testRemovesOtherLinks(): void
+    {
+        $urls = [
+            'http://example.com', '//example.com', 'javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'mailto:a@example.com',
+            'https://',
+        ];
+        foreach ([new AiHtmlSanitizer(), new AiHtmlSanitizer(useBasicPass: false)] as $sanitizer) {
+            foreach ($urls as $url) {
+                $this->assertSame('<a>외부</a>', $sanitizer->sanitize('<a href="' . $url . '">외부</a>'), $url);
+            }
+        }
+    }
+
+    public function testDoesNotKeepLinksThatHideTheRealHost(): void
+    {
+        foreach (['https://bank.test@evil.test/', 'https://evil.test\\@bank.test'] as $url) {
+            $input = '<a href="' . $url . '">외부</a>';
+            // 1차 패스는 @ 앞을 떼어 실제 주소만 남기거나 링크를 지운다
+            $this->assertStringNotContainsString('@', (new AiHtmlSanitizer())->sanitize($input), $url);
+            $this->assertSame('<a>외부</a>', (new AiHtmlSanitizer(useBasicPass: false))->sanitize($input), $url);
+        }
     }
 
     public function testKeepsTrustedTriggerAsInertEditableMarkup(): void

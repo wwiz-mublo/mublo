@@ -61,6 +61,17 @@ final class HtmlBlockDraftGatewayTest extends TestCase
         $this->assertSame('허용되지 않는 태그를 제외했습니다: svg, path', $result['warnings'][0]);
     }
 
+    public function testExternalLinkSurvivesFinalizeAndSaving(): void
+    {
+        $result = $this->gateway->finalize(1, 'k', '배너', [
+            'html' => '<p class="cta"><a class="go" href="https://github.com/a/b?x=1#top" target="_blank">보기</a></p>',
+            'css' => '.go { color: #111; }',
+        ]);
+
+        $this->assertStringContainsString('<a class="go" href="https://github.com/a/b?x=1#top">보기</a>', $result['html']);
+        $this->assertStringContainsString('href="https://github.com/a/b?x=1#top"', \Mublo\Helper\Security\HtmlSanitizer::sanitizeForBlock($result['html']));
+    }
+
     public function testFinalizeSanitizesScopesAndNeverAddsScript(): void
     {
         $result = $this->gateway->finalize(1, 'html_draft:abc', '프로모션', [
