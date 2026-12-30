@@ -319,6 +319,7 @@ PayApp·TossPay는 도메인별 결제 설정만 소유하고 TestPay는 영속 
 | `Site/SiteProvisioningInterface` | 코어 | 메뉴·페이지 등 사이트 골격 |
 | `Site/ManagedSiteGatewayInterface`, `ManagedSite` | 코어 | 하위 사이트 생성과 소유자 준비 |
 | `Menu/MenuManagementInterface`, `MenuDescriptor` | 코어 | 이미 만들어진 확장 메뉴의 조회·수정·삭제(생성은 SiteProvisioning) |
+| `Menu/MenuItemQueryInterface`, `MenuItemDescriptor` | 코어 | 트리에 놓지 않은 것까지 메뉴 항목 전부 읽기 |
 | `Board/BoardProvisioningInterface` | Board Package | 게시판 |
 | `Catalog/CatalogProvisioningInterface` | 카탈로그 확장 | 항목 카탈로그 |
 | `Faq/FaqProvisioningInterface` | Faq Plugin | FAQ 카테고리 |

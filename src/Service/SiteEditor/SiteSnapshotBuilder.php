@@ -10,6 +10,8 @@ use Mublo\Contract\Block\BlockPageQueryInterface;
 use Mublo\Contract\Block\BlockRowSnapshot;
 use Mublo\Contract\Board\BoardGroupQueryInterface;
 use Mublo\Contract\Board\BoardManagementInterface;
+use Mublo\Contract\Menu\MenuItemDescriptor;
+use Mublo\Contract\Menu\MenuItemQueryInterface;
 use Mublo\Contract\Menu\MenuPlacementDescriptor;
 use Mublo\Contract\Menu\MenuTreeManagementInterface;
 use Mublo\Core\Block\BlockDisplayOptions;
@@ -20,6 +22,7 @@ use Mublo\Service\Block\BlockRowService;
 use Mublo\Service\Domain\DomainSettingsService;
 use Mublo\Service\AI\HtmlBlockAiPolicy;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
+use Mublo\Service\SiteEditor\Menu\MenuListOperationHandler;
 use Mublo\Service\SiteEditor\Page\PageOperationHandler;
 use Mublo\Service\SiteEditor\Site\SiteConfigOperationHandler;
 use Mublo\Service\Frame\DomainFrameService;
@@ -37,6 +40,8 @@ use Mublo\Service\Member\PolicyService;
 final class SiteSnapshotBuilder
 {
     private const MAIN_ONLY_MENU = '__index__';
+    /** menu_lists.items 에 싣는 메뉴 항목 수. 목록에 든 항목은 넘쳐도 모두 싣는다. */
+    private const MAX_MENU_ITEMS = 200;
 
     public function __construct(
         private readonly SiteEditEngine $engine,
@@ -53,7 +58,9 @@ final class SiteSnapshotBuilder
         private readonly ?FrameDraftInterface $frameDrafts = null,
         // 없으면 policies·policy_facts 를 싣지 않는다.
         private readonly ?PolicyService $policies = null,
-        private readonly ?PolicyDraftBuilder $policyDrafts = null
+        private readonly ?PolicyDraftBuilder $policyDrafts = null,
+        // 없으면 menu_lists 를 싣지 않는다.
+        private readonly ?MenuItemQueryInterface $menuItems = null
     ) {
     }
 
@@ -83,6 +90,8 @@ final class SiteSnapshotBuilder
             ...($this->policyDrafts !== null ? ['policy_facts' => ['missing' => $this->policyFacts($domainId)]] : []),
             'blocks' => $this->blocks($domainId, $placements),
             'menus' => array_map([$this, 'menu'], $placements),
+            // 푸터·유틸리티 메뉴의 지금 목록과 넣을 수 있는 메뉴 항목 — menu_list.update.
+            ...($this->menuItems !== null ? ['menu_lists' => $this->menuLists($this->menuItems->listItems($domainId))] : []),
             'boards' => $this->boards($domainId),
             'extensions' => $this->extensions($domainId),
             'tools' => $this->engine->availableTools($domainId, $actor),
@@ -263,6 +272,36 @@ final class SiteSnapshotBuilder
             // 시스템·확장 메뉴는 이름·표시 여부만 고칠 수 있고, 시스템 메뉴는 뺄 수 없다.
             'system' => $system,
             'locked' => $system || (string) ($placement->itemValues['provider_type'] ?? 'core') !== 'core',
+        ];
+    }
+
+    /**
+     * @param list<MenuItemDescriptor> $items
+     * @return array{footer:list<int>,utility:list<int>,items:list<array<string,mixed>>,truncated:bool}
+     */
+    private function menuLists(array $items): array
+    {
+        $lists = MenuListOperationHandler::lists($items);
+        $listed = [];
+        foreach ([...$lists['footer'], ...$lists['utility']] as $item) {
+            $listed[$item->itemId] = $item;
+        }
+        $others = array_values(array_filter($items, static fn (MenuItemDescriptor $i): bool => $i->isActive() && !isset($listed[$i->itemId])));
+        $room = max(0, self::MAX_MENU_ITEMS - count($listed));
+        $ids = static fn (array $list): array => array_map(static fn (MenuItemDescriptor $i): int => $i->itemId, $list);
+        return [
+            'footer' => $ids($lists['footer']),
+            'utility' => $ids($lists['utility']),
+            'items' => array_map(static fn (MenuItemDescriptor $i): array => [
+                'item_id' => $i->itemId,
+                'menu_code' => $i->menuCode,
+                'label' => $i->label,
+                'url' => $i->url,
+                'visibility' => (string) ($i->values['visibility'] ?? 'all'),
+                'is_active' => $i->isActive(),
+                'pair_code' => $i->pairCode(),
+            ], [...array_values($listed), ...array_slice($others, 0, $room)]),
+            'truncated' => count($others) > $room,
         ];
     }
 

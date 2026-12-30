@@ -115,7 +115,9 @@ class MenuTreeRepository extends BaseRepository
     {
         $sql = "SELECT mt.*, mi.item_id, mi.label, mi.url, mi.icon, mi.target, mi.visibility,
                        mi.min_level, mi.required_permission, mi.show_on_pc, mi.show_on_mobile,
-                       mi.is_active, mi.provider_type, mi.provider_name, mi.pair_code
+                       mi.is_active, mi.provider_type, mi.provider_name, mi.pair_code, mi.is_system,
+                       mi.show_in_utility, mi.show_in_footer, mi.show_in_mypage,
+                       mi.utility_order, mi.footer_order, mi.mypage_order
                 FROM menu_tree mt
                 JOIN menu_items mi
                     ON mt.domain_id = mi.domain_id AND mt.menu_code = mi.menu_code

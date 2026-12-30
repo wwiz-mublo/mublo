@@ -1646,7 +1646,7 @@ class MenuService
         return $this->applyFrontItemsFilter(
             MenuItemsFilterEvent::SCOPE_UTILITY,
             $domainId,
-            $this->itemRepository->findUtilityMenus($domainId)
+            $this->readOverlay?->listItems($domainId, 'utility') ?? $this->itemRepository->findUtilityMenus($domainId)
         );
     }
 
@@ -1658,7 +1658,7 @@ class MenuService
         return $this->applyFrontItemsFilter(
             MenuItemsFilterEvent::SCOPE_FOOTER,
             $domainId,
-            $this->itemRepository->findFooterMenus($domainId)
+            $this->readOverlay?->listItems($domainId, 'footer') ?? $this->itemRepository->findFooterMenus($domainId)
         );
     }
 

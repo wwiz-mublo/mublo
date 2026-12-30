@@ -96,6 +96,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 | `menu.update` | `{menu: 배치ID}` | menu.add 필드(place 제외) |
 | `menu.move` | `{menu: 배치ID}` | `{parent?, place?}` |
 | `menu.remove` | `{menu: 배치ID}` | `{}` — 트리에서만 빠지고 메뉴 항목은 남는다 |
+| `menu_list.update` | `{list: "footer"\|"utility"}` | `{items: [메뉴 항목 ID \| {label, url, target?, visibility?}]}` — 푸터·유틸리티 메뉴 목록 전체(50개까지)를 바꾼다. 빠뜨린 항목은 그 목록에서만 빠진다. 객체는 새 메뉴 항목을 만들어 넣는다. `menu.add` 결과의 `item_id` 도 쓸 수 있다. 짝 메뉴(`pair_code`)가 빠졌으면 함께 넣고 `warnings` 로 알린다. 결과는 `{list, item_ids}` |
 | `site.update` | `{}` | `{site_title?, site_subtitle?, primary_color?, layout_type?, layout_left_width?, layout_right_width?, sidebar_left_mobile?, sidebar_right_mobile?, layout_max_width?, content_max_width?, use_main_layout?, front_theme_default?}` |
 | `company.update` | `{}` | `{name?, owner?, tel?, fax?, email?, business_number?, tongsin_number?, zipcode?, address?, address_detail?, privacy_officer?, privacy_email?, cs_tel?, cs_time?}` — 태그 없는 글만, 빈 문자열은 지운다. 줄바꿈은 `cs_time` 만 |
 | `seo.update` | `{}` | `{meta_title?, meta_description?, meta_keywords?, sns_channels?}` — 검색 결과·공유 미리보기 정보. 태그·줄바꿈 없는 글(제목 100자, 설명·키워드 300자). `sns_channels` 는 `[{type, url}]` 목록 전체를 바꾸고(최대 20개, 빈 목록은 모두 지움), `type` 은 `tool_options`, `url` 은 http(s) 주소만. 분석·추적 코드, 스크립트, 소유 확인 코드, robots.txt 는 다루지 않는다 |
@@ -237,6 +238,7 @@ AI 는 이미지 내용을 보지 못하므로, 앱이 운영자에게 고르게
 | `blocks.slots[]` | `{slot, rows[]}` — 전역 자리는 비어 있어도, 메뉴 자리는 행이 있을 때만 |
 | `blocks.pages[]` | 블록 페이지(`slot: {page_id}`, `page_code`, `title`, `url`, `is_active`, `settings` — page.update 로 고칠 수 있는 값)와 그 행 |
 | `menus[]` | 메인 메뉴 트리 배치(`placement_id`, `menu_code`, `parent_code`, `depth`, `label`, `url`, `system`, `locked` …). 메뉴 도구의 `menu`·`parent` 에는 `placement_id` 를 쓴다 |
+| `menu_lists` | `{footer: [item_id], utility: [item_id], items: [{item_id, menu_code, label, url, visibility, is_active, pair_code}], truncated}` — 푸터·유틸리티 메뉴의 지금 순서와 넣을 수 있는 메뉴 항목(목록에 든 것 먼저, 200개까지). 없으면 그 버전은 `menu_list.update` 를 지원하지 않는다 |
 | `boards` | `{groups[], boards[]}` — 그룹(`group_id`, `group_slug`, `group_name`)과 게시판(`board_id`, `board_slug`, `group_id`, `article_count`, `settings` …). Board 가 없으면 `null` |
 | `extensions` | 확장이 싣는 요약, 확장 이름 → 내용. 없으면 `{}`. FAQ: `faq.categories[]` `{category_id, category_name, category_slug, sort_order, is_active, items[{faq_id, question, answer_preview, sort_order, is_active}]}` — `answer_preview` 는 답변 앞 80자(태그 뺀 글)라 고칠 때는 새 답변 전체를 준다. 배너: `banner.banners[]` `{banner_id, title, is_active, start_date, end_date, link_url, link_target, sort_order, has_mobile_image}` — 배너 블록 칸 `items` 의 id 가 `banner_id` 다. 팝업: `popup.shown_on`(뜨는 화면), `popup.popups[]` `{popup_id, title, is_active, start_date, end_date, position, display_device, width, height, link_url, link_target, hide_duration, sort_order, has_image, content_preview}` |
 | `tools` | 도구 → 선택지(capabilities 와 같다) |

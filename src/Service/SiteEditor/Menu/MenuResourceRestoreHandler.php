@@ -22,7 +22,7 @@ use Mublo\Service\SiteEditor\SiteEditRejection;
  * - menu_children(단계 10+깊이): 부모 아래 자식 구성을 이전과 같게 맞춘다. 이전에 없던 자식은 빼고,
  *   빠진 자식은 하위 구조째 다시 놓고, 순서를 맞춘다. 얕은 부모부터 되돌리므로 다시 놓은 하위 구조의
  *   세부는 더 깊은 부모의 되돌리기가 마저 맞춘다. 다시 놓은 배치는 새 배치 ID 를 받는다.
- * - menu_tree: 미리보기 화면용 기록이라 되돌릴 것이 없다.
+ * - menu_tree·menu_list: 미리보기 화면용 기록이라 되돌릴 것이 없다.
  */
 final class MenuResourceRestoreHandler implements SiteEditorResourceRestoreHandlerInterface
 {
@@ -35,7 +35,7 @@ final class MenuResourceRestoreHandler implements SiteEditorResourceRestoreHandl
 
     public function supportsResource(string $resourceType): bool
     {
-        return in_array($resourceType, ['menu', 'menu_children', 'menu_tree'], true);
+        return in_array($resourceType, ['menu', 'menu_children', 'menu_tree', 'menu_list'], true);
     }
 
     public function validateRestore(array $snapshot, SiteEditContext $context): array
@@ -46,7 +46,7 @@ final class MenuResourceRestoreHandler implements SiteEditorResourceRestoreHandl
             'menu_children' => array_key_exists('parent_code', $snapshot)
                 && ($snapshot['parent_code'] === null || is_string($snapshot['parent_code']))
                 && is_array($snapshot['before']['children'] ?? null),
-            'menu_tree' => true,
+            'menu_tree', 'menu_list' => true,
             default => false,
         };
         if (!$valid) {
@@ -61,7 +61,7 @@ final class MenuResourceRestoreHandler implements SiteEditorResourceRestoreHandl
         if ($mutation === null) {
             throw new \LogicException('Menu restore must run inside a site mutation context.');
         }
-        if ($snapshot['resource_type'] === 'menu_tree' || ($snapshot['after_fingerprint'] ?? null) === null) {
+        if (in_array($snapshot['resource_type'], ['menu_tree', 'menu_list'], true) || ($snapshot['after_fingerprint'] ?? null) === null) {
             return new SiteEditorOperationResult(['skipped' => true]);
         }
         $domainId = $context->domainId;

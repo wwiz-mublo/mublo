@@ -480,6 +480,10 @@ class ServiceProvider
             fn (DependencyContainer $c) => $c->get(\Mublo\Service\Menu\MenuManagementGateway::class)
         );
         $container->singleton(
+            \Mublo\Contract\Menu\MenuItemQueryInterface::class,
+            fn (DependencyContainer $c) => $c->get(\Mublo\Service\Menu\MenuManagementGateway::class)
+        );
+        $container->singleton(
             \Mublo\Contract\Menu\MenuRevisionCollectorInterface::class,
             fn (DependencyContainer $c) => $c->get(\Mublo\Contract\Menu\MenuManagementInterface::class)
         );

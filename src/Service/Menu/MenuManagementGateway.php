@@ -4,13 +4,15 @@ declare(strict_types=1);
 namespace Mublo\Service\Menu;
 
 use Mublo\Contract\Menu\MenuDescriptor;
+use Mublo\Contract\Menu\MenuItemDescriptor;
+use Mublo\Contract\Menu\MenuItemQueryInterface;
 use Mublo\Contract\Menu\MenuManagementInterface;
 use Mublo\Contract\Menu\MenuRevisionCollectorInterface;
 use Mublo\Contract\Site\SiteMutationContext;
 use Mublo\Core\Result\Result;
 use Mublo\Repository\Menu\MenuItemRepository;
 
-final class MenuManagementGateway implements MenuManagementInterface, MenuRevisionCollectorInterface
+final class MenuManagementGateway implements MenuManagementInterface, MenuItemQueryInterface, MenuRevisionCollectorInterface
 {
     public function __construct(
         private MenuService $menuService,
@@ -21,6 +23,20 @@ final class MenuManagementGateway implements MenuManagementInterface, MenuRevisi
     public function collectMenuItems(SiteMutationContext $context, array $menuCodes): void
     {
         $this->menuService->collectExternalChanges($context, $menuCodes);
+    }
+
+    public function listItems(int $domainId): array
+    {
+        return array_map(
+            static fn (array $row): MenuItemDescriptor => new MenuItemDescriptor(
+                (int) $row['item_id'],
+                (string) $row['menu_code'],
+                (string) $row['label'],
+                isset($row['url']) ? (string) $row['url'] : null,
+                array_intersect_key($row, array_flip(MenuTreeManagementGateway::SNAPSHOT_FIELDS))
+            ),
+            array_values($this->menuItems->findByDomain($domainId))
+        );
     }
 
     public function findProviderMenus(

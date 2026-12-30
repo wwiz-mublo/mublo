@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Service\SiteEditor\Fixture;
 
+use Mublo\Contract\Menu\MenuItemDescriptor;
+use Mublo\Contract\Menu\MenuItemQueryInterface;
 use Mublo\Contract\Menu\MenuManagementInterface;
 use Mublo\Contract\Menu\MenuPlacementDescriptor;
 use Mublo\Contract\Menu\MenuTreeManagementInterface;
@@ -19,9 +21,9 @@ use Mublo\Infrastructure\Database\Database;
  * - 배치 제거는 하위 배치까지 지운다. 메뉴 항목 삭제는 그 메뉴의 모든 배치를 지운다
  * - 바뀐 메뉴(menu:코드)와 부모별 자식 구성(menu_children:부모)을 변경 문맥에 기록한다
  */
-final class SqliteMenuStore implements SiteProvisioningInterface, MenuManagementInterface, MenuTreeManagementInterface
+final class SqliteMenuStore implements SiteProvisioningInterface, MenuManagementInterface, MenuItemQueryInterface, MenuTreeManagementInterface
 {
-    private const FIELDS = ['label', 'url', 'target', 'visibility', 'min_level', 'show_on_pc', 'show_on_mobile', 'is_active', 'icon', 'is_system', 'provider_type', 'provider_name'];
+    private const FIELDS = ['label', 'url', 'target', 'visibility', 'min_level', 'show_on_pc', 'show_on_mobile', 'is_active', 'icon', 'is_system', 'provider_type', 'provider_name', 'pair_code', 'show_in_footer', 'footer_order', 'show_in_utility', 'utility_order'];
 
     private int $codeSeq = 0;
 
@@ -48,6 +50,7 @@ final class SqliteMenuStore implements SiteProvisioningInterface, MenuManagement
         $values = $this->normalize(array_intersect_key($data, array_flip(self::FIELDS))) + [
             'url' => null, 'target' => '_self', 'visibility' => 'all', 'min_level' => 0, 'show_on_pc' => 1,
             'show_on_mobile' => 1, 'is_active' => 1, 'icon' => null, 'is_system' => 0, 'provider_type' => 'core',
+            'pair_code' => null, 'show_in_footer' => 0, 'footer_order' => 0, 'show_in_utility' => 0, 'utility_order' => 0,
         ];
         $this->db->execute('INSERT INTO test_menu_items (domain_id, menu_code, values_json) VALUES (?, ?, ?)', [$domainId, $code, json_encode($values)]);
         $itemId = (int) $this->db->getPdo()->lastInsertId();
@@ -187,6 +190,14 @@ final class SqliteMenuStore implements SiteProvisioningInterface, MenuManagement
         return Result::success();
     }
 
+    public function listItems(int $domainId): array
+    {
+        return array_map(static function (array $row): MenuItemDescriptor {
+            $values = json_decode((string) $row['values_json'], true);
+            return new MenuItemDescriptor((int) $row['item_id'], (string) $row['menu_code'], (string) $values['label'], $values['url'] ?? null, $values);
+        }, $this->db->select('SELECT * FROM test_menu_items WHERE domain_id = ? ORDER BY item_id', [$domainId]));
+    }
+
     public function findProviderMenus(int $domainId, string $providerType, string $providerName): array
     {
         return [];
@@ -260,7 +271,7 @@ final class SqliteMenuStore implements SiteProvisioningInterface, MenuManagement
     /** @param array<string,mixed> $values @return array<string,mixed> */
     private function normalize(array $values): array
     {
-        foreach (['show_on_pc', 'show_on_mobile', 'is_active', 'is_system', 'min_level'] as $field) {
+        foreach (['show_on_pc', 'show_on_mobile', 'is_active', 'is_system', 'min_level', 'show_in_footer', 'footer_order', 'show_in_utility', 'utility_order'] as $field) {
             if (array_key_exists($field, $values)) {
                 $values[$field] = (int) $values[$field];
             }

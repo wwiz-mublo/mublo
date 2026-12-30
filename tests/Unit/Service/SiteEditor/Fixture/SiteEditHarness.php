@@ -16,6 +16,7 @@ use Mublo\Service\Block\BlockSkinService;
 use Mublo\Service\SiteEditor\Block\BlockColumnBuilder;
 use Mublo\Service\SiteEditor\Block\BlockOperationHandler;
 use Mublo\Service\SiteEditor\Block\BlockResourceRestoreHandler;
+use Mublo\Service\SiteEditor\Menu\MenuListOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuOperationHandler;
 use Mublo\Service\SiteEditor\Menu\MenuResourceRestoreHandler;
 use Mublo\Service\SiteEditor\Page\PageOperationHandler;
@@ -77,7 +78,8 @@ final class SiteEditHarness
             new FrameOperationHandler($this->frames, $this->settings, $frameDrafts ?? SqliteFrameStore::passThroughDraft()),
             new FrameResourceRestoreHandler($this->frames),
             new PolicyOperationHandler($this->policies->service, $this->policies->repository, $this->policies->drafts),
-            new PolicyResourceRestoreHandler($this->policies->service)
+            new PolicyResourceRestoreHandler($this->policies->service),
+            new MenuListOperationHandler($this->menus, $this->menus, $this->menus, $menuHandler)
         ), $this->recorder);
     }
 

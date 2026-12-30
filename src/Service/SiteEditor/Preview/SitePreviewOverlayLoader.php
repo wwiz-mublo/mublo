@@ -86,6 +86,7 @@ final class SitePreviewOverlayLoader
                 ...$this->loadConfig($domainId, $resources, $context),
                 ...$this->loadBlocks($domainId, $resources, $context, $pageIds),
                 ...$this->loadMenu($domainId, $resources),
+                ...$this->loadMenuLists($domainId, $resources),
                 ...$this->loadBoards($domainId, $resources),
                 ...$this->loadFrames($domainId, $resources),
                 ...$this->loadExtensions($domainId, $resources),
@@ -406,6 +407,22 @@ final class SitePreviewOverlayLoader
             );
         }
         return $this->failure($this->menus->replaceTree($domainId, $entries));
+    }
+
+    /**
+     * @param array<string, mixed> $resources
+     * @return list<string>
+     */
+    private function loadMenuLists(int $domainId, array $resources): array
+    {
+        $errors = [];
+        foreach (['footer', 'utility'] as $list) {
+            $items = $resources['menu_list:' . $list]['after']['items'] ?? null;
+            if (is_array($items)) {
+                array_push($errors, ...$this->failure($this->menus->replaceList($domainId, $list, array_values($items))));
+            }
+        }
+        return $errors;
     }
 
     /**

@@ -11,7 +11,7 @@ use Mublo\Repository\Menu\MenuTreeRepository;
 
 final class MenuTreeManagementGateway implements MenuTreeManagementInterface
 {
-    private const SNAPSHOT_FIELDS = [
+    public const SNAPSHOT_FIELDS = [
         'label', 'url', 'icon', 'target', 'visibility', 'pair_code',
         'min_level', 'required_permission', 'show_on_pc', 'show_on_mobile',
         'show_in_utility', 'show_in_footer', 'show_in_mypage',
