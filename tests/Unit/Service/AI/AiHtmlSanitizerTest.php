@@ -28,11 +28,18 @@ class AiHtmlSanitizerTest extends TestCase
         $this->assertStringContainsString('외부', $html);
     }
 
-    public function testKeepsHttpsLinksWithoutTarget(): void
+    public function testKeepsHttpsLinksAndNewWindow(): void
     {
         foreach (['https://example.com', 'https://github.com/a/b?x=1&y=2#top', 'https://example.com:8443/a'] as $url) {
             $html = (new AiHtmlSanitizer())->sanitize('<a href="' . htmlspecialchars($url) . '" target="_blank">외부</a>');
-            $this->assertSame('<a href="' . htmlspecialchars($url) . '">외부</a>', $html);
+            $this->assertSame('<a href="' . htmlspecialchars($url) . '" target="_blank" rel="noopener noreferrer">외부</a>', $html);
+        }
+        // 새 창이 아닌 target 과 직접 적은 rel 은 남기지 않는다
+        foreach ([new AiHtmlSanitizer(), new AiHtmlSanitizer(useBasicPass: false)] as $sanitizer) {
+            $this->assertSame('<a href="/a">안</a>', $sanitizer->sanitize('<a href="/a" target="_top" rel="opener">안</a>'));
+            $html = $sanitizer->sanitize('<a href="/a" rel="opener" target="_blank">안</a>');
+            $this->assertStringContainsString('target="_blank"', $html);
+            $this->assertStringContainsString('rel="noopener noreferrer"', $html);
         }
     }
 

@@ -45,7 +45,7 @@ class AiHtmlSanitizer
         private ?array $editableElements = null,
         private ?array $removeElements = null,
         private bool $allowSiteImages = true,
-        private bool $allowTargetBlank = false,
+        private bool $allowTargetBlank = true,
         private array $allowedIds = [],
         private bool $useBasicPass = true,
         private bool $stripInlineStyles = false,

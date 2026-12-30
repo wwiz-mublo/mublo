@@ -68,8 +68,8 @@ final class HtmlBlockDraftGatewayTest extends TestCase
             'css' => '.go { color: #111; }',
         ]);
 
-        $this->assertStringContainsString('<a class="go" href="https://github.com/a/b?x=1#top">보기</a>', $result['html']);
-        $this->assertStringContainsString('href="https://github.com/a/b?x=1#top"', \Mublo\Helper\Security\HtmlSanitizer::sanitizeForBlock($result['html']));
+        $this->assertStringContainsString('<a class="go" href="https://github.com/a/b?x=1#top" target="_blank" rel="noopener noreferrer">보기</a>', $result['html']);
+        $this->assertStringContainsString('href="https://github.com/a/b?x=1#top" target="_blank"', \Mublo\Helper\Security\HtmlSanitizer::sanitizeForBlock($result['html']));
     }
 
     public function testFinalizeSanitizesScopesAndNeverAddsScript(): void
