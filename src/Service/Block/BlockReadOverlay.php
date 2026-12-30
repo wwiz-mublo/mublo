@@ -100,11 +100,14 @@ final class BlockReadOverlay implements BlockReadOverlayInterface
                 return Result::failure('미리보기 행 ID가 중복되었습니다.');
             }
             $seenIds[$rowId] = true;
+            // 새 행의 스크립트는 운영 블록을 복제한 것이다. 직접 쓴 스크립트는 변경안을 만들 때 이미 거절한다.
             $columns = $this->normalizer->normalizeMany(
                 $snapshot->columns,
-                BlockColumnWriteContext::preview($domainId)
+                BlockColumnWriteContext::preview($domainId, allowRawJs: true)
             );
-            if (!$columns->isOk()) {
+            // 운영 중인 행은 지금도 그대로 보이는 것이다. 저장 규칙(include 권한, 없어진 스킨 등)에
+            // 걸린다고 거절하면, 같은 자리에 있다는 까닭만으로 새 블록까지 미리보기에서 사라진다.
+            if (!$columns->isOk() && $snapshot->rowId === 0) {
                 return Result::failure($columns->getFirstErrorMessage(), [
                     'errors' => $columns->getErrors(),
                     'warnings' => $columns->getWarnings(),
