@@ -25,6 +25,9 @@ class AiHtmlSanitizer
      */
     private const TOKEN_VALUE_PATTERN = '/^\{\{\s*[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?\s*\}\}$/';
 
+    /** https 주소만. user@host 처럼 다른 사이트로 보이게 하는 주소, 공백·역슬래시가 든 주소는 받지 않는다 */
+    private const EXTERNAL_LINK_PATTERN = '~^https://[a-z0-9][a-z0-9.-]*(?::\d{1,5})?(?:[/?#][^\s\\\\]*)?$~iD';
+
     /**
      * @param string[]|null $editableElements null = HtmlBlockAiPolicy::EDITABLE_ELEMENTS
      * @param string[]|null $removeElements   null = HtmlBlockAiPolicy::REMOVE_ELEMENTS
@@ -36,6 +39,7 @@ class AiHtmlSanitizer
      *                               (button·토큰 src)를 1차 패스가 지워버리므로 끄고, 대신
      *                               stripInlineStyles로 인라인 스타일 채널을 막는다
      * @param bool $stripInlineStyles style 속성 제거 (1차 패스 생략 시 필수 보강)
+     * @param bool $allowExternalLinks a href에 https:// 주소를 허용 (블록 기본값, 프레임은 끔)
      */
     public function __construct(
         private ?array $editableElements = null,
@@ -45,6 +49,7 @@ class AiHtmlSanitizer
         private array $allowedIds = [],
         private bool $useBasicPass = true,
         private bool $stripInlineStyles = false,
+        private bool $allowExternalLinks = true,
     ) {
     }
 
@@ -108,8 +113,7 @@ class AiHtmlSanitizer
                 }
             }
             if (strtolower($element->tagName) === 'a' && $element->hasAttribute('href')) {
-                $href = trim($element->getAttribute('href'));
-                if (!str_starts_with($href, '/') || str_starts_with($href, '//')) $element->removeAttribute('href');
+                if (!$this->isAllowedHref($element->getAttribute('href'))) $element->removeAttribute('href');
             }
             // src가 살아남지 못한 img는 빈 껍데기 — 요소째 제거
             if (strtolower($element->tagName) === 'img' && !$element->hasAttribute('src')) {
@@ -131,6 +135,14 @@ class AiHtmlSanitizer
         );
 
         return trim($result);
+    }
+
+    private function isAllowedHref(string $value): bool
+    {
+        $value = trim($value);
+
+        return (str_starts_with($value, '/') && !str_starts_with($value, '//'))
+            || ($this->allowExternalLinks && preg_match(self::EXTERNAL_LINK_PATTERN, $value) === 1);
     }
 
     private function isAllowedImageSrc(string $value): bool

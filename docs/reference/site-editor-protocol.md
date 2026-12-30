@@ -135,7 +135,7 @@ POST change-sets/{id}/restore   (필요하면)        (site_editor.apply)
 
 - HTML 칸: `{"content_type": "html", "html_draft": {"request": "무엇을 만들었는지", "html": "...", "css": "..."}, "width": 50}`.
   서버가 스크립트·위험 속성을 걸러 저장한다. 거르고 남은 게 의도와 다르면 `CONTENT_REJECTED` 다.
-  쓸 수 있는 태그·CSS 속성·@규칙은 `snapshot.content_types` 에서 `html` 의 `rules` 에 있다. 규칙 밖이라 버린 내용은 미리보기·적용 응답의 `warnings` 로 알린다.
+  쓸 수 있는 태그·CSS 속성·@규칙은 `snapshot.content_types` 에서 `html` 의 `rules` 에 있다. 링크는 `rules.links` 에 있는 것으로 시작하는 주소만 남는다(`links` 가 없는 버전은 `/` 만). 규칙 밖이라 버린 내용은 미리보기·적용 응답의 `warnings` 로 알린다.
 - 이미지 칸: 이미지 목록 전체를 `images` 로 준다(1~10개, 이 순서대로).
 
   ```json

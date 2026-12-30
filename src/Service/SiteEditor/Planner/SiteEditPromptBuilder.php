@@ -127,6 +127,7 @@ final class SiteEditPromptBuilder
   block.update 의 columns 는 고칠 칸만 {"index":0, …} 으로 준다. 행 설정(row)은 admin_title, is_active 등만.
 - HTML: 정적 HTML 과 CSS 만(script·on* 속성·iframe·외부 폰트 금지). 클래스 기반 CSS, 모바일에서도 깨지지 않게. 한국어 문구.
   content_types 의 html 에 있는 rules 의 태그·CSS 속성·@규칙만 쓴다. 그 밖의 것은 저장할 때 빠져 화면이 깨진다.
+  외부 링크는 요청이나 지금 내용에 있는 https:// 주소만 쓰고 지어내지 않는다.
   CSS 는 서버가 이 블록 안으로 범위를 제한한다. 이미지가 없으면 그라데이션·도형으로 대신한다.
 - html_truncated 가 true 인 칸은 내용 일부만 보인다. 그 칸의 HTML 은 고치지 말고(이동·숨김·삭제·복제는 된다), 꼭 필요하면 새로 만든다.
 - has_include 가 true 인 행, locked 메뉴의 주소, system 메뉴 제거는 하지 않는다.
@@ -234,7 +235,7 @@ PROMPT;
 - {$required}
 - {{이름}} 토큰은 tokens 에 있는 것만 쓴다. kind 가 slot 인 토큰(메뉴·검색·로그인 영역 등)은 다른 글자 없이 따로 선 줄에, variable 인 토큰(사이트 이름·회사 정보 등)은 글자 안이나 alt·title·aria-label·placeholder·href 속성에만 쓴다.
   메뉴 항목·로그인 영역은 토큰이 그려 준다. 메뉴 이름·순서는 여기서 고치지 않는다(reply 로 블록 에디터 메뉴 편집을 안내).
-- 정적 HTML 과 CSS 만 쓴다. script·on* 속성·form·input·svg·iframe 은 저장할 때 빠진다. 이미지 src 는 /storage/ 경로나 {{logo_url}}·{{logo_mobile_url}} 만.
+- 정적 HTML 과 CSS 만 쓴다. script·on* 속성·form·input·svg·iframe 은 저장할 때 빠진다. 링크는 / 로 시작하는 사이트 안 주소만, 이미지 src 는 /storage/ 경로나 {{logo_url}}·{{logo_mobile_url}} 만.
 - CSS 는 서버가 .mublo-frame-{$part} 안으로 범위를 제한한다. html·body·:root 같은 바깥 선택자는 빠지니 클래스로 고른다. 모바일에서도 깨지지 않게.
 - frame.has_js 가 true 면 운영자 스크립트가 지금 id·클래스에 기대고 있을 수 있다. 꼭 필요하지 않으면 id·클래스 이름을 바꾸지 않는다.
 - "스킨으로 되돌려 줘"·"원래대로" 는 frame.revert.
