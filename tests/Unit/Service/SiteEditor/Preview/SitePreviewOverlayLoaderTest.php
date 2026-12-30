@@ -92,6 +92,29 @@ final class SitePreviewOverlayLoaderTest extends TestCase
         $this->assertNull($this->blockOverlay->positionRows(self::DOMAIN, 'contenthead', null, false), '이번 요청이 그리지 않는 범위는 등록하지 않는다');
     }
 
+    public function testNewBlockIsPreviewedNextToALiveBlockWithRawJs(): void
+    {
+        $a = $this->site->blocks->seed(self::DOMAIN, ['position' => 'index'], 'A');
+        $state = $this->previewState([
+            SiteEditHarness::op('op_01', 'block.add', ['slot' => ['position' => 'index']], ['row' => ['admin_title' => 'New'], 'columns' => [SiteEditHarness::htmlColumn('<p>n</p>')], 'place' => ['after' => $a]]),
+        ]);
+        // 운영자가 관리자에서 스크립트를 넣어 둔 블록. 사이트 편집 도구로는 만들 수 없어 상태에 직접 넣는다.
+        $found = 0;
+        foreach ($state['resources'] as $id => $resource) {
+            foreach (is_array($resource['after']['rows'] ?? null) ? $resource['after']['rows'] : [] as $i => $row) {
+                if ((int) ($row['row_id'] ?? 0) === $a) {
+                    $state['resources'][$id]['after']['rows'][$i]['columns'] = [['column_id' => 5, 'content_type' => 'html', 'content_config' => ['html' => '<p>a</p>', 'js' => 'run();'], 'is_active' => 1]];
+                    $found++;
+                }
+            }
+        }
+        $this->assertSame(1, $found);
+
+        $this->assertSame([], $this->loader->load(self::DOMAIN, $state, $this->context('/')));
+        $rows = $this->blockOverlay->positionRows(self::DOMAIN, 'index', null, true);
+        $this->assertSame(['A', 'New'], array_map(static fn (BlockRowSnapshot $r): string => (string) $r->row['admin_title'], $rows ?? []));
+    }
+
     public function testMainContentIsRegisteredWithoutAMenuEvenWhenHomeIsAMenu(): void
     {
         // 홈 메뉴(url '/')가 있으면 메인 화면의 현재 메뉴 코드가 채워진다. 그래도 index 는
