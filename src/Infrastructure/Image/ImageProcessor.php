@@ -73,7 +73,7 @@ class ImageProcessor
         int $quality = 85,
         ?int $outputType = null
     ): bool {
-        $source = $this->loadImage($sourcePath);
+        $source = $this->loadImage($sourcePath, $width, $height);
         if (!$source) {
             return false;
         }
@@ -218,7 +218,7 @@ class ImageProcessor
         int $height,
         int $quality = 85
     ): bool {
-        $source = $this->loadImage($sourcePath);
+        $source = $this->loadImage($sourcePath, $width, $height);
         if (!$source) {
             return false;
         }
@@ -399,14 +399,20 @@ class ImageProcessor
         float $angle,
         int $quality = 85
     ): bool {
-        $source = $this->loadImage($sourcePath);
-        if (!$source) {
+        $info = $this->getImageInfo($sourcePath);
+        if (!$info) {
             return false;
         }
 
-        $info = $this->getImageInfo($sourcePath);
-        if (!$info) {
-            imagedestroy($source);
+        // 회전한 그림을 담는 캔버스 크기 (90도면 가로·세로가 바뀐다)
+        $cos = abs(cos(deg2rad($angle)));
+        $sin = abs(sin(deg2rad($angle)));
+        $source = $this->loadImage(
+            $sourcePath,
+            (int) round($info['width'] * $cos + $info['height'] * $sin),
+            (int) round($info['width'] * $sin + $info['height'] * $cos)
+        );
+        if (!$source) {
             return false;
         }
 
@@ -500,13 +506,127 @@ class ImageProcessor
 
     // === Private Methods ===
 
+    /** memory_limit 를 올릴 때의 상한 */
+    public const MEMORY_CEILING = 512 * 1024 * 1024;
+
+    /** 어림에 더하는 여유분 — 파일 버퍼·압축 작업 */
+    private const MEMORY_MARGIN = 16 * 1024 * 1024;
+
     /**
-     * 이미지 로드
+     * 이미지를 열어 결과 이미지를 만들 메모리가 있는가.
+     *
+     * PHP 에 포함된 GD 는 픽셀 메모리를 memory_limit 안에서 잡아, 모자라면 잡을 수 없는 치명 오류로
+     * 요청 전체가 죽는다. 열기 전에 어림해 보고 모자라면 MEMORY_CEILING 까지만 memory_limit 를 올린다.
+     *
+     * @param int $outWidth 결과 너비 (0 이면 원본과 같은 크기)
+     * @param int $outHeight 결과 높이 (0 이면 원본과 같은 크기)
+     * @param bool $decodeBuffer 읽을 때 그림 전체 크기의 버퍼를 따로 쓰는 형식인지 (JPEG 는 false)
      */
-    private function loadImage(string $path): ?\GdImage
+    public static function ensureMemoryFor(
+        int $width,
+        int $height,
+        int $outWidth = 0,
+        int $outHeight = 0,
+        bool $decodeBuffer = true
+    ): bool {
+        // 시스템 libgd 를 쓰는 PHP 는 픽셀 메모리가 memory_limit 에 잡히지 않는다
+        if (!defined('GD_BUNDLED') || !GD_BUNDLED) {
+            return true;
+        }
+
+        return self::reserveMemory(self::estimateMemory($width, $height, $outWidth, $outHeight, $decodeBuffer));
+    }
+
+    /**
+     * 필요한 메모리 어림(바이트).
+     *
+     * 원본을 읽는 동안은 원본 캔버스 + 디코딩 버퍼(PNG·WebP 는 픽셀당 4바이트),
+     * 저장할 때는 원본 캔버스 + 결과 캔버스 + 인코딩 버퍼(WebP 는 픽셀당 4바이트)가 함께 잡힌다.
+     */
+    public static function estimateMemory(
+        int $width,
+        int $height,
+        int $outWidth = 0,
+        int $outHeight = 0,
+        bool $decodeBuffer = true
+    ): int {
+        $outWidth = $outWidth > 0 ? $outWidth : $width;
+        $outHeight = $outHeight > 0 ? $outHeight : $height;
+
+        $decode = $decodeBuffer ? $width * $height * 4 : 0;
+        $output = self::canvasBytes($outWidth, $outHeight) + $outWidth * $outHeight * 4;
+
+        return self::canvasBytes($width, $height) + max($decode, $output) + self::MEMORY_MARGIN;
+    }
+
+    /**
+     * 트루컬러 캔버스 크기 — GD 는 한 줄(가로×4바이트)씩 메모리를 잡고, PHP 는 3KB 가 넘는 요청을
+     * 4KB 단위로 올림한다. 폭 1200 이미지가 픽셀당 4바이트가 아니라 약 7바이트를 쓰는 이유다.
+     */
+    private static function canvasBytes(int $width, int $height): int
+    {
+        $row = $width * 4;
+        $row = $row > 3072 ? (int) (ceil($row / 4096) * 4096) : (int) ceil($row * 1.25);
+
+        return $row * $height;
+    }
+
+    /**
+     * $bytes 를 더 쓸 수 있게 한다 — 모자라면 MEMORY_CEILING 까지 memory_limit 를 올린다.
+     *
+     * 뒤의 세 인자는 시험용이다(현재 한도·사용량·한도 올리기).
+     */
+    public static function reserveMemory(
+        int $bytes,
+        ?int $limit = null,
+        ?int $usage = null,
+        ?\Closure $raise = null
+    ): bool {
+        $limit ??= self::memoryLimitBytes((string) ini_get('memory_limit'));
+        $target = ($usage ?? memory_get_usage(true)) + $bytes;
+        if ($limit <= 0 || $target <= $limit) {
+            return true; // 무제한이거나 넉넉함
+        }
+        if ($target > self::MEMORY_CEILING) {
+            return false;
+        }
+        $raise ??= static fn(int $limit): bool => function_exists('ini_set')
+            && @ini_set('memory_limit', (string) $limit) !== false;
+
+        return $raise($target);
+    }
+
+    /** memory_limit 값("256M"·"1G"·"134217728")을 바이트로. 무제한("-1"·빈 값)은 0 */
+    public static function memoryLimitBytes(string $value): int
+    {
+        $value = trim($value);
+        if ($value === '' || $value === '-1') {
+            return 0;
+        }
+        $number = (int) $value;
+
+        return match (strtoupper(substr($value, -1))) {
+            'G' => $number * 1024 * 1024 * 1024,
+            'M' => $number * 1024 * 1024,
+            'K' => $number * 1024,
+            default => $number,
+        };
+    }
+
+    /**
+     * 이미지 로드 — 메모리가 모자라 열 수 없으면 null
+     *
+     * @param int $outWidth 만들 결과의 너비 (0 이면 원본과 같은 크기) — 메모리 어림용
+     * @param int $outHeight 만들 결과의 높이 (0 이면 원본과 같은 크기)
+     */
+    private function loadImage(string $path, int $outWidth = 0, int $outHeight = 0): ?\GdImage
     {
         $info = $this->getImageInfo($path);
         if (!$info) {
+            return null;
+        }
+        $decodeBuffer = $info['type'] !== IMAGETYPE_JPEG;
+        if (!self::ensureMemoryFor((int) $info['width'], (int) $info['height'], $outWidth, $outHeight, $decodeBuffer)) {
             return null;
         }
 
@@ -548,7 +668,8 @@ class ImageProcessor
             imagealphablending($image, false);
             imagesavealpha($image, true);
             $transparent = imagecolorallocatealpha($image, 0, 0, 0, 127);
-            imagefill($image, 0, 0, $transparent);
+            // 새로 만든 빈 캔버스라 결과는 imagefill 과 같고, 큰 이미지에서 작업용 메모리를 따로 쓰지 않는다
+            imagefilledrectangle($image, 0, 0, imagesx($image) - 1, imagesy($image) - 1, $transparent);
         }
     }
 

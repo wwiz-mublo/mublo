@@ -533,6 +533,21 @@ class BlockRowRepository extends BaseRepository
     }
 
     /**
+     * 도메인의 모든 행 ID 조회 (도메인 전체 캐시 무효화용)
+     *
+     * @return int[]
+     */
+    public function findIdsByDomain(int $domainId): array
+    {
+        $rows = $this->getDb()->table($this->table)
+            ->select(['row_id'])
+            ->where('domain_id', '=', $domainId)
+            ->get();
+
+        return array_map('intval', array_column($rows, 'row_id'));
+    }
+
+    /**
      * JSON 필드 업데이트 (background_config)
      */
     public function updateBackgroundConfig(int $rowId, ?array $config): bool

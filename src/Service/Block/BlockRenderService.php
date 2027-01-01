@@ -414,16 +414,17 @@ HTML;
      *
      * @param BlockRow $row 행 엔티티
      * @param BlockColumn[] $columns 칸 엔티티 배열
+     * @param bool $editorPlaceholders 빈 칸에 편집 안내를 넣을지 — 손님에게 보이는 화면을 그릴 때는 false
      * @return string 렌더링된 HTML
      */
-    public function renderRowFromEntities(BlockRow $row, array $columns): string
+    public function renderRowFromEntities(BlockRow $row, array $columns, bool $editorPlaceholders = true): string
     {
         if (empty($columns)) {
             return '';
         }
 
         $previousPlaceholderMode = $this->forceEditorPlaceholders;
-        $this->forceEditorPlaceholders = true;
+        $this->forceEditorPlaceholders = $editorPlaceholders;
 
         try {
             $rowAttributes = $this->buildRowAttributes($row);
@@ -871,25 +872,68 @@ HTML;
     {
         $html = '';
         $totalColumns = count($columns);
+        $hasContent = false;
 
         foreach ($columns as $index => $column) {
             if (!$column->isActive()) {
                 continue;
             }
 
-            $html .= $this->buildColumnHtml($column, $row, $totalColumns);
+            $isEmptySlot = false;
+            $html .= $this->buildColumnHtml($column, $row, $totalColumns, $isEmptySlot);
+            $hasContent = $hasContent || !$isEmptySlot;
+        }
+
+        // 빈 칸도 껍데기 div 를 내므로 HTML 이 비었는지만 봐서는 "모두 빈 줄"을 알 수 없다.
+        // 손님 화면에서 내용도 꾸밈도 없는 줄은 빈 띠로만 보이므로 내지 않는다(편집 화면은 그대로).
+        if (!$hasContent && !$this->shouldRenderEditorPlaceholder() && !$this->hasVisibleDecoration($row, $columns)) {
+            return '';
         }
 
         return $html;
     }
 
     /**
+     * 내용이 없어도 자리를 남겨야 하는 줄인지 — 배경·여백·앵커·칸 배경·칸 테두리를 일부러 준 줄
+     * (간격 띄우기, 배경 띠, 링크가 가리키는 자리).
+     *
+     * @param BlockColumn[] $columns
+     */
+    private function hasVisibleDecoration(BlockRow $row, array $columns): bool
+    {
+        if ($row->getBackgroundStyle() !== '' || (string) $row->getSectionId() !== '') {
+            return true;
+        }
+
+        // "0", "0px 0px" 처럼 0 뿐인 값은 여백이 아니다
+        $spacing = $row->getPcMargin() . ' ' . $row->getMobileMargin()
+            . ' ' . $row->getPcPadding() . ' ' . $row->getMobilePadding();
+        if (preg_match('/[1-9]/', $spacing) === 1) {
+            return true;
+        }
+
+        foreach ($columns as $column) {
+            if ($column->isActive() && ($column->getBackgroundStyle() !== '' || $column->getBorderStyle() !== '')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * 단일 칸 HTML 빌드
      *
      * 타이틀과 콘텐츠는 각 렌더러의 스킨에서 처리
+     *
+     * @param bool $isEmptySlot (출력) 콘텐츠가 비어 있었는지
      */
-    private function buildColumnHtml(BlockColumn $column, BlockRow $row, int $totalColumns): string
-    {
+    private function buildColumnHtml(
+        BlockColumn $column,
+        BlockRow $row,
+        int $totalColumns,
+        bool &$isEmptySlot = false
+    ): string {
         $contentHtml = $this->renderColumnContent($column);
         $isEmptySlot = $contentHtml === null || trim($contentHtml) === '';
 
@@ -1435,6 +1479,12 @@ HTML;
      */
     public function invalidateDomainCache(int $domainId): void
     {
+        // 행 HTML 캐시 — 행 목록이 그대로여도 블록이 보여 주는 내용(상품·설정 등)이 바뀌면 결과가 달라진다.
+        // 목록 캐시만 지우면 화면이 TTL 동안 옛 모습으로 남는다.
+        foreach ($this->rowRepository->findIdsByDomain($domainId) as $rowId) {
+            $this->invalidateRowCache($rowId);
+        }
+
         // 무효화 대상 메뉴 스코프 (메뉴 테이블 기준 — getMenuScopesForInvalidation() 주석 참조)
         $menuCodes = $this->getMenuScopesForInvalidation($domainId);
 

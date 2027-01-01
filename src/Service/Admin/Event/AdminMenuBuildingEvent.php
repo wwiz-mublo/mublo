@@ -396,9 +396,53 @@ class AdminMenuBuildingEvent extends AbstractEvent
     }
 
     /**
+     * 메뉴 숨기기 — 1차 메뉴든 서브메뉴든 그 코드를 관리자 메뉴에서 뺀다.
+     *
+     * 모든 추가·삽입이 끝난 뒤 처리하므로 부르는 순서와 상관없다. 1차 메뉴를 숨기면 서브메뉴도 함께 빠진다.
+     * 메뉴에서만 빠지고 주소 접근은 막지 않는다 — 막으려면 권한으로 막는다.
+     * 숨긴 메뉴는 관리자 권한 설정 화면의 목록에도 나오지 않는다.
+     */
+    public function hideMenu(string $code): self
+    {
+        $this->hiddenCodes[$code] = true;
+
+        return $this;
+    }
+
+    /** @var array<string, true> 숨길 메뉴 코드 */
+    private array $hiddenCodes = [];
+
+    /**
      * 지연된 작업들 처리 (모든 리스너 실행 후 호출)
      */
     public function processDeferredOperations(): void
+    {
+        $this->processDeferredInserts();
+        $this->removeHiddenMenus();
+    }
+
+    private function removeHiddenMenus(): void
+    {
+        if ($this->hiddenCodes === []) {
+            return;
+        }
+
+        $visible = fn(array $item): bool => !isset($this->hiddenCodes[$item['code'] ?? '']);
+
+        foreach ($this->menus as &$groupData) {
+            $items = array_values(array_filter($groupData['items'] ?? [], $visible));
+            foreach ($items as &$item) {
+                if (!empty($item['submenu'])) {
+                    $item['submenu'] = array_values(array_filter($item['submenu'], $visible));
+                }
+            }
+            unset($item);
+            $groupData['items'] = $items;
+        }
+        unset($groupData);
+    }
+
+    private function processDeferredInserts(): void
     {
         foreach ($this->deferredOperations as $op) {
             // 소스 정보 복원

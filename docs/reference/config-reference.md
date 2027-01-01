@@ -186,6 +186,7 @@ APP_ENV=production           # 환경명
 # 캐시/세션
 CACHE_DRIVER=file            # file | redis
 SESSION_DRIVER=file          # file | redis
+SESSION_COOKIE_NAME=         # 세션 쿠키 이름 (비우면 사이트별 기본 이름, HTTPS 에서는 __Host- 접두사 가능)
 
 # Redis
 REDIS_HOST=127.0.0.1
