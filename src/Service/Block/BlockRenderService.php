@@ -162,7 +162,7 @@ class BlockRenderService
         bool $useCache = true,
         bool $isMainScreen = false
     ): string {
-        $useCache = $useCache && !$this->cacheBypassed;
+        $useCache = $useCache && $this->cacheAllowed();
         $overlayRows = $this->readOverlay?->positionRows(
             $domainId,
             $position,
@@ -260,6 +260,16 @@ HTML;
         $this->cache->delete($cacheKey);
     }
 
+    /**
+     * 이번 요청에서 블록 캐시를 써도 되는지.
+     *
+     * 편집 미리보기(?_editor=1)는 빈 칸 안내까지 그리므로 캐시에 섞이면 손님 화면에 보인다.
+     */
+    private function cacheAllowed(): bool
+    {
+        return !$this->cacheBypassed && !is_editor_preview();
+    }
+
     // ========================================
     // 페이지 기반 렌더링
     // ========================================
@@ -284,7 +294,7 @@ HTML;
 
     public function renderPage(int $pageId, bool $useCache = true): string
     {
-        $useCache = $useCache && !$this->cacheBypassed;
+        $useCache = $useCache && $this->cacheAllowed();
         $overlayRows = $this->readOverlay?->pageRows($pageId);
         if ($overlayRows !== null) {
             return $this->renderSnapshotRows($overlayRows);
@@ -341,7 +351,7 @@ HTML;
      */
     public function renderRow(BlockRow $row, bool $useCache = true): string
     {
-        $useCache = $useCache && !$this->cacheBypassed;
+        $useCache = $useCache && $this->cacheAllowed();
         if (!$row->isActive()) {
             return '';
         }
