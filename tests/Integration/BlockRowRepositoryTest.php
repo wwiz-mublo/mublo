@@ -57,6 +57,16 @@ class BlockRowRepositoryTest extends DatabaseTestCase
         ]);
     }
 
+    public function testFindIdsByDomainReturnsEveryRowOfThatDomainOnly(): void
+    {
+        $this->seedRows();
+
+        // 숨긴 행·페이지 행까지 포함하고, 다른 도메인 행은 빠진다
+        $this->assertEqualsCanonicalizing([1, 2, 3, 4, 5, 7], $this->repository->findIdsByDomain(1));
+        $this->assertSame([6], $this->repository->findIdsByDomain(2));
+        $this->assertSame([], $this->repository->findIdsByDomain(99));
+    }
+
     /** @return string[] 남아 있는 행의 admin_title */
     private function remainingTitles(): array
     {

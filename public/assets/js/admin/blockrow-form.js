@@ -2231,6 +2231,8 @@
             this.options = {
                 available: [],
                 selected: [],
+                // 이미 고른 아이템의 저장된 값({ id, label }) — available 이 목록의 일부(첫 쪽)여도 이름이 보인다
+                selectedItems: [],
                 leftTitle: '사용 가능',
                 rightTitle: '선택됨',
                 maxItems: 0,
@@ -2240,6 +2242,9 @@
 
             // Map으로 __proto__ 키 충돌을 막고 ID는 DOM dataset 계약에 맞게 문자열로 통일한다.
             this.itemMap = new Map();
+            this.normalizeItems(this.options.selectedItems)
+                .filter(item => item.label !== '')
+                .forEach(item => this.itemMap.set(item.id, item));
             this.options.available = this.normalizeItems(this.options.available);
             this.options.available.forEach(item => this.itemMap.set(item.id, item));
             this.selectedIds = new Set((this.options.selected || []).map(id => String(id)));

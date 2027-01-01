@@ -22,6 +22,7 @@ $event->addPackageMenu('메뉴명', 'bi-icon', [...]);   // 독립 메뉴
 $event->addSubmenuTo('003', [...]);                    // 기존 메뉴에 하위 추가
 $event->insertSubmenuAfter('003', '003_001', [...]);   // 특정 위치 뒤에 삽입
 $event->insertSubmenuBefore('003', '003_001', [...]);  // 특정 위치 앞에 삽입
+$event->hideMenu('003_001');                           // 메뉴에서 숨기기 (주소 접근은 막지 않음)
 ```
 
 ### 회원 폼 확장

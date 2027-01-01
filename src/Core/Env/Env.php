@@ -136,7 +136,11 @@ class Env
     {
         self::$cache[$key] = $value;
         $_ENV[$key] = $value;
-        putenv("{$key}={$value}");
+        // 공유 호스팅은 disable_functions 로 putenv 를 막기도 한다 — 그때 부르면 치명 오류라 건너뛴다.
+        // 코어는 위의 캐시와 $_ENV 에서 읽으므로 동작은 같다.
+        if (function_exists('putenv')) {
+            putenv("{$key}={$value}");
+        }
     }
 
     /**

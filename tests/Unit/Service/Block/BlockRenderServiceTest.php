@@ -12,6 +12,7 @@ use Mublo\Repository\Block\BlockColumnRepository;
 use Mublo\Repository\Block\BlockRowRepository;
 use Mublo\Repository\Menu\MenuItemRepository;
 use Mublo\Service\Block\BlockRenderService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
@@ -133,6 +134,88 @@ class BlockRenderServiceTest extends TestCase
 
         $this->assertStringContainsString('block-placeholder', $html);
         $this->assertStringContainsString('콘텐츠 타입을 선택하세요', $html);
+    }
+
+    public function testVisitorRenderDropsRowWhenEveryColumnIsEmpty(): void
+    {
+        $service = $this->makeService();
+
+        $this->assertSame('', $service->renderRowFromEntities($this->makeRow(), [$this->makeEmptyColumn()], false));
+        $this->assertStringContainsString(
+            'block-placeholder',
+            $service->renderRowFromEntities($this->makeRow(), [$this->makeEmptyColumn()]),
+            '편집 미리보기는 계속 안내를 보여 준다(모드가 새지 않는다)'
+        );
+    }
+
+    /**
+     * 배경 띠·간격·앵커로 쓰는 빈 줄은 손님 화면에서도 남는다.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $column
+     */
+    #[DataProvider('decoratedEmptyRows')]
+    public function testVisitorRenderKeepsDecoratedEmptyRow(array $row, array $column, bool $kept): void
+    {
+        $html = $this->makeService()->renderRowFromEntities(
+            BlockRow::fromArray($row + ['row_id' => 1, 'domain_id' => 1, 'width_type' => 1, 'column_count' => 1, 'is_active' => 1]),
+            [BlockColumn::fromArray($column + ['column_id' => 1, 'row_id' => 1, 'domain_id' => 1, 'column_index' => 0, 'is_active' => 1])],
+            false
+        );
+
+        $this->assertSame($kept, $html !== '');
+        $this->assertStringNotContainsString('block-placeholder', $html);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, array<string, mixed>, bool}> */
+    public static function decoratedEmptyRows(): iterable
+    {
+        yield '배경색' => [['background_config' => '{"color":"#eeeeee"}'], [], true];
+        yield '여백' => [['pc_padding' => '40px 0'], [], true];
+        yield '모바일 여백' => [['mobile_margin' => '20px 0'], [], true];
+        yield '앵커' => [['section_id' => 'contact'], [], true];
+        yield '칸 배경' => [[], ['background_config' => '{"color":"#eeeeee"}'], true];
+        yield '칸 테두리' => [[], ['border_config' => '{"width":"1px","color":"#dddddd"}'], true];
+        yield '0 뿐인 여백' => [['pc_padding' => '0px 0px', 'pc_margin' => '0'], [], false];
+        yield '숨긴 칸의 배경' => [[], ['background_config' => '{"color":"#eeeeee"}', 'is_active' => 0], false];
+    }
+
+    /** 일부 칸만 비면 줄과 빈 칸 자리를 그대로 둔다 — 옆 칸의 너비가 바뀌지 않게 */
+    public function testVisitorRenderKeepsEmptySlotBesideFilledColumn(): void
+    {
+        $filled = BlockColumn::fromArray([
+            'column_id' => 2, 'row_id' => 1, 'domain_id' => 1, 'column_index' => 1, 'is_active' => 1,
+            'content_type' => 'html', 'content_kind' => 'CORE', 'content_skin' => 'basic',
+            'content_config' => json_encode(['html' => '<p>본문</p>'], JSON_UNESCAPED_UNICODE),
+        ]);
+
+        $html = $this->makeService()->renderRowFromEntities($this->makeRow(), [$this->makeEmptyColumn(), $filled], false);
+
+        $this->assertStringContainsString('<p>본문</p>', $html);
+        $this->assertStringContainsString('id="bc-1"', $html);
+        $this->assertStringContainsString('block-column--empty', $html);
+    }
+
+    public function testDomainInvalidationClearsRowHtmlCache(): void
+    {
+        $rows = $this->createMock(BlockRowRepository::class);
+        $rows->method('findIdsByDomain')->with(3)->willReturn([11, 12]);
+        $deleted = [];
+        $cache = $this->createMock(CacheInterface::class);
+        $cache->method('delete')->willReturnCallback(function (string $key) use (&$deleted): bool {
+            $deleted[] = $key;
+            return true;
+        });
+
+        (new BlockRenderService(
+            $rows,
+            $this->createMock(BlockColumnRepository::class),
+            $cache,
+            $this->createMock(DependencyContainer::class)
+        ))->invalidateDomainCache(3);
+
+        $this->assertContains('block:row:11', $deleted);
+        $this->assertContains('block:row:12', $deleted);
     }
 
     /**

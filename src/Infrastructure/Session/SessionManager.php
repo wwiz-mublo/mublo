@@ -179,12 +179,12 @@ class SessionManager implements SessionInterface
         ini_set('session.use_only_cookies', '1');
 
         // 도메인별 세션 이름 (멀티테넌트 분리)
-        $sessionName = $this->domainId
+        $defaultName = $this->domainId
             ? 'MUBLO_sess_' . $this->domainId
             : 'MUBLO_session';
 
         if ($this->driver === 'file') {
-            $this->configureFileSavePath($sessionName);
+            $this->configureFileSavePath($defaultName);
         }
 
         // 세션 쿠키(lifetime 0): 브라우저 종료 시 파기.
@@ -194,6 +194,15 @@ class SessionManager implements SessionInterface
         // HTTPS인데도 config 기본값(false)으로 세션 쿠키가 평문 경로로 노출되는 것을 막는다.
         // (HTTP 요청에서는 secure=false로 두어야 쿠키가 정상 동작하므로 자동 감지만 추가)
         $secure = ($this->config['cookie_secure'] ?? false) || $this->isHttpsRequest();
+
+        // 쿠키 이름은 설정으로 바꿀 수 있다(security.session.cookie_name 또는 env SESSION_COOKIE_NAME).
+        // `__Host-` 이름은 Secure·Path=/·Domain 없음일 때만 브라우저가 받으므로, 같은 상위 도메인의
+        // 다른 호스트가 Domain= 쿠키로 이 세션을 덮지 못한다. 세션 저장 폴더 이름은 바뀌지 않는다.
+        $sessionName = self::resolveCookieName(
+            $this->config['cookie_name'] ?? \Mublo\Core\Env\Env::get('SESSION_COOKIE_NAME'),
+            $defaultName,
+            $secure
+        );
 
         session_set_cookie_params([
             'lifetime' => 0,
@@ -205,6 +214,24 @@ class SessionManager implements SessionInterface
         ]);
 
         session_name($sessionName);
+    }
+
+    /**
+     * 세션 쿠키 이름 — 설정값이 있으면 그것, 없거나 형식이 틀리면 기본(도메인별) 이름.
+     *
+     * `__Host-`·`__Secure-` 접두사는 Secure 쿠키일 때만 브라우저가 받으므로 평문 HTTP 요청에서는 떼어 낸다.
+     */
+    public static function resolveCookieName(mixed $configured, string $default, bool $secure): string
+    {
+        $name = is_string($configured) ? trim($configured) : '';
+        if ($name === '' || !preg_match('/^(?:__Host-|__Secure-)?[A-Za-z][A-Za-z0-9_]{0,63}$/', $name)) {
+            return $default;
+        }
+        if (!$secure) {
+            $name = (string) preg_replace('/^(?:__Host-|__Secure-)/', '', $name);
+        }
+
+        return $name;
     }
 
     /**

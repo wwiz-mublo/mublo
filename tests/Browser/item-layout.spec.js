@@ -150,6 +150,22 @@ test('dual list labels are text-only and keyboard selectable', async ({ page }) 
   expect(await page.evaluate(() => window.__listbox.getSelected())).toEqual(['bad']);
 });
 
+test('dual list shows saved labels for selected items missing from the available page', async ({ page }) => {
+  await page.setContent('<div id="list"></div>');
+  await page.addScriptTag({ path: blockRowFormJs });
+  await page.evaluate(() => {
+    window.__listbox = new window.MubloDualListbox('#list', {
+      available: [{ id: 1, label: '첫 쪽 상품' }],
+      selected: [99],
+      selectedItems: [{ id: 99, label: '다음 쪽 상품' }]
+    });
+  });
+
+  await expect(page.locator('[data-side="available"] .dual-listbox-item')).toHaveText(['첫 쪽 상품']);
+  await expect(page.locator('[data-side="selected"] .dual-listbox-item')).toHaveText(['다음 쪽 상품']);
+  expect(await page.evaluate(() => window.__listbox.getSelected())).toEqual(['99']);
+});
+
 test('block row modal renders extension settings from independent capabilities', async ({ page }) => {
   await page.setContent(`
     <select id="modal_content_type">

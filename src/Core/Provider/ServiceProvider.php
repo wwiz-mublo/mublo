@@ -989,6 +989,8 @@ class ServiceProvider
             $csrf = new CsrfMiddleware($c->get(CsrfManager::class));
             // Core CSRF 예외 경로
             $csrf->addExcludePath('/api/track/');
+            // 정적 파일 — 아래 세션 예외와 짝이다(CSRF 토큰 준비가 세션을 되살리지 않게)
+            $csrf->addExcludePath('/serve/');
             // 사이트 편집 API — 쿠키가 아닌 요청 서명·토큰으로 인증한다(SiteEditorController)
             $csrf->addExcludePath('/api/v1/site-editor/');
             return $csrf;
@@ -1002,6 +1004,10 @@ class ServiceProvider
         // has() 가드 안에서 addExcludePath 를 호출하다 통째로 무시된 적이 있다.
         $container->singleton(SessionMiddleware::class, function (DependencyContainer $c) {
             $session = new SessionMiddleware($c->get(SessionManager::class));
+            // 정적 파일(/serve/…)은 세션을 열지 않는다. 세션을 열면 새 방문자에게 Set-Cookie 가 붙어
+            // CDN 이 CSS·JS 를 저장하지 못한다. /serve/ 는 확장을 부팅하지 않는 경로라
+            // (Application::isPublicApiRequest) 확장의 boot() 에서는 뺄 수 없어 코어 기본값으로 둔다.
+            $session->addExcludePath('/serve/');
             // 사이트 편집 API 는 세션을 쓰지 않는다 — 외부 앱 요청마다 세션을 만들지 않는다
             $session->addExcludePath('/api/v1/site-editor/');
             return $session;
