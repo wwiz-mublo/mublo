@@ -16,6 +16,7 @@
  * @var array $pagination 페이지네이션 정보
  * @var array $searchFields 검색 필드 옵션
  * @var array $levelOptions 등급 선택 옵션 [level_value => level_name]
+ * @var array $statusOptions 전체 상태 [status => label]
  * @var array $currentSearch 현재 검색 조건
  */
 
@@ -34,6 +35,14 @@ $renderDateTime = function ($value): string {
 
 // 수정 후 목록 복귀 URL (현재 검색/정렬/페이지 유지) — 수정 링크의 return 파라미터
 $editReturn = rawurlencode('/admin/member' . (!empty($listQuery) ? '?' . $listQuery : ''));
+
+// 탈퇴 회원은 등급·상태를 바꿀 수 없다 (서버도 막는다)
+$withdrawnIds = [];
+foreach ($members ?? [] as $m) {
+    if (($m['status'] ?? '') === 'withdrawn') {
+        $withdrawnIds[] = (int) ($m['member_id'] ?? 0);
+    }
+}
 
 // 컬럼 정의 (View에서 직접 정의)
 $columnBuilder = $this->columns()
@@ -64,13 +73,9 @@ $columnBuilder = $this->columns()
         '_td_attr' => ['class' => 'text-nowrap'],
     ])
     ->add('nickname', '닉네임', ['sortable' => true])
-    ->select('level_value', '등급', $levelOptions, ['id_key' => 'member_id', 'sortable' => true, 'disabled_values' => $disabledLevels ?? [], 'disabled_rows' => [$selfMemberId ?? 0], '_th_attr' => ['style' => 'width:130px'], '_td_attr' => ['class' => 'text-nowrap']])
-    ->select('status', '상태', [
-        'active' => '활성',
-        'inactive' => '비활성',
-        'pending' => '대기',
-        'blocked' => '차단',
-    ], ['id_key' => 'member_id', 'sortable' => true, '_th_attr' => ['style' => 'width:100px'], '_td_attr' => ['class' => 'text-nowrap']]);
+    ->select('level_value', '등급', $levelOptions, ['id_key' => 'member_id', 'sortable' => true, 'disabled_values' => $disabledLevels ?? [], 'disabled_rows' => [$selfMemberId ?? 0, ...$withdrawnIds], '_th_attr' => ['style' => 'width:130px'], '_td_attr' => ['class' => 'text-nowrap']])
+    // 모든 상태를 넣어야 한다 — 빠진 상태의 회원은 첫 항목(활성)으로 보인다. 승인 대기·탈퇴는 고를 수 없다.
+    ->select('status', '상태', $statusOptions ?? [], ['id_key' => 'member_id', 'sortable' => true, 'disabled_values' => ['pending', 'withdrawn'], 'disabled_rows' => $withdrawnIds, '_th_attr' => ['style' => 'width:100px'], '_td_attr' => ['class' => 'text-nowrap']]);
 
 // 추가 필드 컬럼 동적 추가
 foreach ($listFields as $field) {

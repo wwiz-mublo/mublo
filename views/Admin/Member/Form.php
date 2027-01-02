@@ -15,6 +15,7 @@
 
 $isEdit = ($mode === 'edit');
 $memberId = $member['member_id'] ?? 0;
+$isWithdrawn = $isWithdrawn ?? false; // 탈퇴 회원은 보기만 한다 (저장은 서버도 막는다)
 $submitUrl = $isEdit ? "/admin/member/update/{$memberId}" : '/admin/member/store';
 ?>
 <form id="member-form" autocomplete="off">
@@ -27,7 +28,9 @@ $submitUrl = $isEdit ? "/admin/member/update/{$memberId}" : '/admin/member/store
             <div class="page-title-text">
                 <h3><?= htmlspecialchars($pageTitle ?? '회원 관리') ?></h3>
                 <p>
-                    <?php if ($isEdit): ?>
+                    <?php if ($isWithdrawn): ?>
+                    탈퇴한 회원입니다. 개인정보는 탈퇴할 때 지웠고, 정보를 수정할 수 없습니다.
+                    <?php elseif ($isEdit): ?>
                     회원 정보와 추가 필드, 등급·상태를 수정합니다.
                     <?php else: ?>
                     새로운 회원을 등록하고 등급·상태를 지정합니다.
@@ -38,6 +41,7 @@ $submitUrl = $isEdit ? "/admin/member/update/{$memberId}" : '/admin/member/store
                 <a href="<?= htmlspecialchars($listUrl ?? '/admin/member') ?>" class="btn btn-sm btn-outline-secondary">
                     <i class="bi bi-list"></i> 목록
                 </a>
+                <?php if (!$isWithdrawn): ?>
                 <button type="button"
                         class="btn btn-sm btn-primary mublo-submit"
                         data-target="<?= $submitUrl ?>"
@@ -46,6 +50,7 @@ $submitUrl = $isEdit ? "/admin/member/update/{$memberId}" : '/admin/member/store
                         id="btn-save">
                     <i class="bi bi-check-lg"></i> 저장
                 </button>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -463,7 +468,7 @@ $submitUrl = $isEdit ? "/admin/member/update/{$memberId}" : '/admin/member/store
                         <div class="mb-3">
                             <label class="form-label">회원 등급</label>
                             <?php $isSelf = $isSelf ?? false; $disabledLevels = $disabledLevels ?? []; ?>
-                            <select name="formData[level_value]" class="form-select" <?= $isSelf ? 'disabled' : '' ?>>
+                            <select name="formData[level_value]" class="form-select" <?= $isSelf || $isWithdrawn ? 'disabled' : '' ?>>
                                 <?php foreach ($levelOptions as $levelValue => $levelName): ?>
                                 <option value="<?= htmlspecialchars($levelValue) ?>"
                                         <?= ($member['level_value'] ?? 1) == $levelValue ? 'selected' : '' ?>
@@ -478,7 +483,7 @@ $submitUrl = $isEdit ? "/admin/member/update/{$memberId}" : '/admin/member/store
                         </div>
                         <div class="mb-3">
                             <label class="form-label">계정 상태</label>
-                            <select name="formData[status]" class="form-select">
+                            <select name="formData[status]" class="form-select" <?= $isWithdrawn ? 'disabled' : '' ?>>
                                 <?php foreach ($statusOptions as $statusValue => $statusLabel): ?>
                                 <option value="<?= htmlspecialchars($statusValue) ?>"
                                         <?= ($member['status'] ?? 'active') === $statusValue ? 'selected' : '' ?>>

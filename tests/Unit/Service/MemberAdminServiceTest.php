@@ -56,6 +56,26 @@ class MemberAdminServiceTest extends TestCase
         return $member;
     }
 
+    // ----- 탈퇴 회원 -----
+
+    /** 탈퇴한 회원은 최고관리자라도 되살릴 수 없다 — 목록의 '활성' 표시가 그대로 저장되던 문제. */
+    #[Test]
+    public function testWithdrawnMemberCannotBeReactivated(): void
+    {
+        $member = $this->makeTargetMember(30, 1, false);
+        $member->method('isWithdrawn')->willReturn(true);
+        $this->repositoryMock->method('find')->willReturn($member);
+        $this->repositoryMock->expects($this->never())->method('update');
+
+        $result = $this->service->update(30, [
+            'status' => 'active', 'level_value' => 1,
+            'admin_id' => 1, 'admin_is_super' => true, 'admin_domain_id' => 1,
+        ]);
+
+        $this->assertTrue($result->isFailure());
+        $this->assertStringContainsString('탈퇴한 회원', $result->getMessage());
+    }
+
     // ----- update() -----
 
     #[Test]
