@@ -23,6 +23,7 @@ use Mublo\Service\Member\MemberLevelService;
 use Mublo\Service\Auth\AuthService;
 use Mublo\Helper\Form\FormHelper;
 use Mublo\Service\Balance\BalanceManager;
+use Mublo\Enum\Member\MemberStatus;
 
 class MemberController
 {
@@ -179,7 +180,7 @@ class MemberController
                 'levelOptions' => $levelOptions, // 등급 선택 옵션
                 'disabledLevels' => $disabledLevels, // 비활성화할 등급값(자기보다 높은 등급)
                 'selfMemberId' => (int) ($currentAdmin['member_id'] ?? 0), // 본인 행은 등급 select disabled
-                'statusOptions' => $this->getStatusOptions(), // 상태 필터 옵션
+                'statusOptions' => MemberStatus::options(), // 상태 필터·목록 표시 (탈퇴·승인 대기 포함 전체)
                 'currentSearch' => [
                     'field' => $searchField,
                     'keyword' => $searchKeyword,
@@ -338,8 +339,11 @@ class MemberController
         // 본인 편집 여부 (본인 등급은 변경 불가 → 등급 select 자체를 disabled)
         $isSelf = (int) ($currentAdmin['member_id'] ?? 0) === $memberId;
 
-        // 상태 옵션
+        // 상태 옵션 — 지금 상태가 고를 수 없는 것(승인 대기·탈퇴)이면 그것도 넣어 보여 준다.
+        // 빠뜨리면 브라우저가 첫 항목(활성)을 보여 주고, 저장하면 그대로 활성이 된다.
         $statusOptions = $this->getStatusOptions();
+        $currentStatus = $member->getStatus();
+        $statusOptions += [$currentStatus->value => $currentStatus->label()];
 
         // 최근 포인트 내역 5건
         $recentPointLogs = array_map(
@@ -368,6 +372,7 @@ class MemberController
                 'levelOptions' => $levelOptions,
                 'disabledLevels' => $disabledLevels,
                 'isSelf' => $isSelf, // 본인 편집이면 등급 select disabled
+                'isWithdrawn' => $member->isWithdrawn(), // 탈퇴 회원은 보기만 한다
                 'statusOptions' => $statusOptions,
                 'adminIsSuper' => $adminIsSuper,
                 'recentPointLogs' => $recentPointLogs,
@@ -632,6 +637,7 @@ class MemberController
         return $disabled;
     }
 
+    /** 관리자가 고를 수 있는 상태. 승인 대기·탈퇴는 가입과 탈퇴 처리가 정한다. */
     private function getStatusOptions(): array
     {
         return [
@@ -686,7 +692,8 @@ class MemberController
             'required_string' => ['user_id'],
             'enum' => [
                 'status' => [
-                    'values' => ['active', 'inactive', 'dormant', 'blocked'],
+                    // pending 은 '그대로 둔다' 는 뜻으로만 온다 (서비스가 무시). 빼면 기본값 active 로 바뀐다
+                    'values' => ['active', 'inactive', 'dormant', 'blocked', 'pending'],
                     'default' => 'active',
                 ],
             ],
